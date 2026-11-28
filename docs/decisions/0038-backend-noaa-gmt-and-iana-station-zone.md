@@ -61,9 +61,12 @@ and got 05:38Z. A fixed offset also cannot represent transition days, and
 - One offset per response is still approximate for a multi-day range that
   crosses a DST change. Local-time strings are exact. If clients need more, add
   an optional `timeZone` (IANA name) field later; that is backward compatible.
-- Stations that fall back to a fixed offset keep the old DST error.
-- The tzf finder holds about 45 MB of heap, so check Lambda memory headroom at
-  deploy.
+- Stations that fall back to a fixed offset keep the old DST error. 22 of them
+  are US stations; see issue #23. Web chart labels across a DST change: #22.
+- The tzf finder holds about 45 MB of live heap. With Go's default GC target,
+  measured Lambda Max Memory Used went from 48 MB to 147 MB of the 256 MB
+  configured (2026-11-28). If it nears 200 MB, set `GOMEMLIMIT` or raise the
+  Lambda memory in `infra/`.
 - CI: the golangci-lint step uses `install-mode: goinstall`, so lint is built
   with the Go toolchain that setup-go reads from `go.mod`. The prebuilt
   v1.64.8 binary is built with Go 1.24 and may refuse a module targeting 1.25.
