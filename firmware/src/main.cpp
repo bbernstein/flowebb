@@ -99,7 +99,12 @@ void setup() {
 
         Serial.begin(115200);
         delay(1000);  // Give USB CDC time to initialize
-        while (!Serial) delay(100);  // Wait for Serial to be ready
+        // Bounded (#27): with USB CDC, !Serial stays true until a host opens
+        // the port, so an unbounded wait hangs a battery boot forever.
+        unsigned long serialWaitStart = millis();
+        while (!Serial && millis() - serialWaitStart < SERIAL_WAIT_MS) {
+            delay(10);
+        }
         Serial.println("ESP32-S3 Tide Tracker Starting...");
     }
     
