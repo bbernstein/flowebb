@@ -13,13 +13,16 @@ String JsonHelper::serializeTideData(const TideData& tideData) {
     tideJson["currentHeight"] = tideData.currentHeight;
     tideJson["lastUpdateTime"] = (double)tideData.lastUpdateTime;
     
-    // Serialize current extreme
-    tideJson["current"] = serializeExtreme(tideData.current);
-    
-    // Serialize future extremes array
-    JSONVar extremesArray;
-    for(int i = 0; i < tideData.numExtremes; i++) {
-        extremesArray[i] = serializeExtreme(tideData.extremes[i]);
+    // Arduino_JSON quirk (#26): assigning a temporary JSONVar picks the move
+    // overload, which never links the value into the parent, so the saved
+    // JSON held nulls. Assign named JSONVars so the copy overload runs.
+    JSONVar current = serializeExtreme(tideData.current);
+    tideJson["current"] = current;
+
+    JSONVar extremesArray = JSON.parse("[]");
+    for (int i = 0; i < tideData.numExtremes; i++) {
+        JSONVar extreme = serializeExtreme(tideData.extremes[i]);
+        extremesArray[i] = extreme;
     }
     tideJson["extremes"] = extremesArray;
     tideJson["numExtremes"] = tideData.numExtremes;
