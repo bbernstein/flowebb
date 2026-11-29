@@ -230,7 +230,63 @@ inline bool shouldRestartAfterFetchFailures(const FetchBackoffState& s) {
 Update the `firmware/CLAUDE.md` sentence listing what the native env compiles
 so it mentions header-only `src/services/FetchBackoff.h` beside `ClockSync.h`.
 
-## Hardware check (controller, after both tasks)
+## Task 3: #26, the saved cache must keep its extremes
+
+Found during the hardware check. `JsonHelper::serializeTideData` saves
+`"current":null` and `"extremes":[null, ...]`. Cause (Arduino_JSON 0.2.2):
+`x["k"] = serializeExtreme(...)` assigns a temporary, so
+`JSONVar::operator=(JSONVar&&)` runs. It swaps the handle's pointers and never
+updates the parent document. `operator=(const JSONVar&)` duplicates the value
+into the parent, which is correct. Fix: assign only named JSONVars.
+
+In `src/utils/JsonHelper.cpp`, `serializeTideData`, replace the current-extreme
+and extremes-array block with:
+
+```cpp
+    // Arduino_JSON quirk (#26): assigning a temporary JSONVar picks the move
+    // overload, which never links the value into the parent, so the saved
+    // JSON held nulls. Assign named JSONVars so the copy overload runs.
+    JSONVar current = serializeExtreme(tideData.current);
+    tideJson["current"] = current;
+
+    JSONVar extremesArray = JSON.parse("[]");
+    for (int i = 0; i < tideData.numExtremes; i++) {
+        JSONVar extreme = serializeExtreme(tideData.extremes[i]);
+        extremesArray[i] = extreme;
+    }
+    tideJson["extremes"] = extremesArray;
+    tideJson["numExtremes"] = tideData.numExtremes;
+```
+
+Change nothing else. This is Arduino glue with no host test, so the controller
+verifies it on hardware: a save, then a reboot, must log "Using saved tide data".
+Run `pio test -e native` and `pio run`.
+
+## Task 4: #27, never hang boot waiting for a USB host
+
+Found during the hardware check. With `ARDUINO_USB_CDC_ON_BOOT=1`, `Serial` is
+HWCDC, and `!Serial` stays true until a host opens the native USB port.
+`setup()` has `while (!Serial) delay(100);`, so a battery boot hangs forever.
+This was reproduced on hardware.
+
+- In `src/config/config.h`, under "Debug configuration", add:
+  `const unsigned long SERIAL_WAIT_MS = 2000;  // max wait for a USB serial host at boot`
+- In `src/main.cpp` `setup()`, replace `while (!Serial) delay(100);  // Wait for Serial to be ready` with:
+
+```cpp
+        // Bounded (#27): with USB CDC, !Serial stays true until a host opens
+        // the port, so an unbounded wait hangs a battery boot forever.
+        unsigned long serialWaitStart = millis();
+        while (!Serial && millis() - serialWaitStart < SERIAL_WAIT_MS) {
+            delay(10);
+        }
+```
+
+Change nothing else. This is Arduino glue with no host test, so the controller
+verifies it on hardware: the default build, with no USB host, must join Wi-Fi.
+Run `pio test -e native` and `pio run`.
+
+## Hardware check (controller, after all tasks)
 
 Build with `PLATFORMIO_BUILD_FLAGS="-UARDUINO_USB_CDC_ON_BOOT
 -DARDUINO_USB_CDC_ON_BOOT=0"` so Serial goes to the UART bridge that is
