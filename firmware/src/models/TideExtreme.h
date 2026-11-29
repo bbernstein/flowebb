@@ -34,6 +34,18 @@ bool parseApiExtreme(double timestampMs, double height, const char* typeJson,
 int splitTideExtremes(const TideExtreme* all, int count, time_t now,
                       TideExtreme& lastPast, TideExtreme* future, int maxFuture);
 
+// True when `saved`, the numExtremes value read back from Preferences, is a
+// whole number in [0, min(maxExtremes, arrayLen)]. `saved` is a double because
+// the JSON value may be anything: NaN, fractional, huge or negative. Callers
+// treat false as "no cached data" so the device refetches.
+bool isValidSavedExtremeCount(double saved, int arrayLen, int maxExtremes);
+
+// True when `sec`, an epoch-seconds value read back from Preferences, is
+// finite and safely inside the 32-bit time_t range, with a day of headroom
+// for the saved zone shift. Saved values may be slightly negative: an unknown
+// extreme (timestamp 0) is stored shifted by GMT_OFFSET_SEC + DAYLIGHT_OFFSET_SEC.
+bool isValidSavedEpoch(double sec);
+
 // All-or-nothing update of the stored extremes from freshly parsed ones.
 // Splits `parsed` (see splitTideExtremes) and, only if at least one future
 // extreme results, replaces `current`, `extremes` and `numExtremes`. Returns

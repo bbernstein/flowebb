@@ -40,9 +40,9 @@ pio test -e native       # host-side unit tests in test/native/ (no device neede
 `pio run` builds only the ESP32 env (`default_envs`). The `native` env compiles
 just the pure sources listed in its `build_src_filter` (today
 `src/display/TideInterval.cpp` and `src/models/TideExtreme.cpp`; header-only
-`src/services/ClockSync.h` needs no entry). Code in that list must not include
-`Arduino.h`; put the testable logic there and keep the
-Arduino glue thin. See
+`src/services/ClockSync.h` and `src/services/FetchBackoff.h` need no entry).
+Code in that list must not include `Arduino.h`; put the testable logic there
+and keep the Arduino glue thin. See
 [0037](../docs/decisions/0037-firmware-host-unit-tests.md).
 
 The API endpoint is `TIDE_API_ENDPOINT` (`https://api.flowebb.com/graphql`) in
@@ -62,6 +62,10 @@ not build the ESP32 image, so run `pio run` yourself before reporting.
 - Keep memory and power in mind: Wi-Fi off between updates, and no blocking
   waits beyond `WIFI_TIMEOUT`. Any return to deep sleep must keep the GPIO0
   programming-mode guard ([0027](../docs/decisions/0027-deep-sleep-programming-guard.md)).
+- Arduino_JSON pitfalls (#26, ADR 0039): never assign a temporary `JSONVar`
+  into a parent (`doc["k"] = makeObj()`). Bind it to a named variable first.
+  Never call `operator[]` through a `const JSONVar&`, because it silently
+  compiles as the built-in subscript. Pass `JSONVar` by value.
 - Never flash a device unless the owner asks you to.
 
 ## Never commit secrets or private data
@@ -83,3 +87,4 @@ Key decisions:
 - [0022: Firmware is split into config, models, services, storage, display and utils](../docs/decisions/0022-firmware-module-layout.md)
 - [0037: Firmware logic is unit-tested on the host through a native PlatformIO env](../docs/decisions/0037-firmware-host-unit-tests.md)
 - [0032: Battery power: 2xAA through a boost converter, sized by duty cycle](../docs/decisions/0032-battery-power-budget.md)
+- [0039: Firmware backs off failed fetches and rejects bad cached data](../docs/decisions/0039-firmware-fetch-backoff-and-cache-validation.md)

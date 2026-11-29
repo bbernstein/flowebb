@@ -3,6 +3,7 @@
 #include <Arduino_JSON.h>
 #include "../models/TideData.h"
 #include "../config/config.h"
+#include "../models/TideExtreme.h"
 
 class JsonHelper {
 public:
@@ -11,6 +12,6 @@ public:
     
 private:
     static JSONVar serializeExtreme(const TideExtreme& extreme);
-    static void deserializeExtreme(const JSONVar& jsonExtreme, TideExtreme& extreme);
+    static bool deserializeExtreme(JSONVar jsonExtreme, TideExtreme& extreme);
     static void adjustTimestampForTimezone(time_t& timestamp, bool toUTC);
 };

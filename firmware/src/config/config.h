@@ -10,6 +10,7 @@ const int DAYLIGHT_OFFSET_SEC = 3600; // 1 hour DST
 
 // Debug configuration
 const bool ENABLE_DEBUG_PRINTS = true;
+const unsigned long SERIAL_WAIT_MS = 2000;  // max wait for a USB serial host at boot
 
 // NTP Server settings
 const char* const NTP_SERVER = "pool.ntp.org";

@@ -14,13 +14,33 @@
 #include "storage/PreferencesManager.h"
 #include "display/LedController.h"
 #include "services/ClockSync.h"
+#include "services/FetchBackoff.h"
 #include "utils/JsonHelper.h"
 
 // Global state
 TideData tideData;
 unsigned long lastTideCheck = 0;
-int retryCount = 0;
 ClockSyncState clockSync;
+FetchBackoffState fetchBackoff;
+
+// After recordFetchFailure: restart once enough failures pile up (logging why
+// first), otherwise debug-print the count and the wait before the next try.
+static void failAndMaybeRestart() {
+    if (shouldRestartAfterFetchFailures(fetchBackoff)) {
+        if (ENABLE_DEBUG_PRINTS) {
+            Serial.printf("Fetch failed %u times in a row, restarting\n",
+                          (unsigned)fetchBackoff.failures);
+        }
+        delay(100);  // let the serial output flush
+        ESP.restart();
+    }
+    if (ENABLE_DEBUG_PRINTS) {
+        Serial.printf("Fetch failed (%u in a row), next try in %u s\n",
+                      (unsigned)fetchBackoff.failures,
+                      (unsigned)(fetchRetryDelayMs(fetchBackoff.failures, FETCH_RETRY_BASE_MS,
+                                                   FETCH_RETRY_MAX_MS) / 1000));
+    }
+}
 
 void tryInitialDataLoad() {
     bool hasValidData = false;
@@ -57,15 +77,11 @@ void tryInitialDataLoad() {
             } else {
                 Serial.println("Failed to save new data");
             }
-            retryCount = 0;
+            recordFetchSuccess(fetchBackoff);
         } else {
             Serial.println("Failed to fetch initial tide data");
-            if (++retryCount >= 3) {
-                Serial.println("Too many failures, rebooting...");
-                delay(1000);
-                ESP.restart();
-            }
-            delay(1000); // Wait before retry
+            // Count it so loop() waits out the backoff instead of retrying now.
+            recordFetchFailure(fetchBackoff, millis());
         }
     }
 }
@@ -87,7 +103,12 @@ void setup() {
 
         Serial.begin(115200);
         delay(1000);  // Give USB CDC time to initialize
-        while (!Serial) delay(100);  // Wait for Serial to be ready
+        // Bounded (#27): with USB CDC, !Serial stays true until a host opens
+        // the port, so an unbounded wait hangs a battery boot forever.
+        unsigned long serialWaitStart = millis();
+        while (!Serial && millis() - serialWaitStart < SERIAL_WAIT_MS) {
+            delay(10);
+        }
         Serial.println("ESP32-S3 Tide Tracker Starting...");
     }
     
@@ -144,7 +165,8 @@ void loop() {
         // is meaningless until the clock is set, so it is checked only then.
         bool clockSet = isClockSet(now);
         bool syncClock = shouldAttemptClockSync(clockSync, now, millis(), CLOCK_SYNC_RETRY_MS);
-        bool fetchData = clockSet && tideData.needsUpdate(now);
+        bool fetchData = clockSet && tideData.needsUpdate(now) &&
+                         shouldAttemptFetch(fetchBackoff, millis());
 
         if (syncClock || fetchData) {
             if (ENABLE_DEBUG_PRINTS) {
@@ -155,12 +177,21 @@ void loop() {
                 recordClockSyncAttempt(clockSync, millis());
             }
 
-            if (WiFiService::connect()) {
+            // A connect failure counts against the fetch backoff only if this
+            // pass wanted a fetch (not when it only wanted a clock sync).
+            bool wantedFetch = fetchData;
+            bool connected = WiFiService::connect();
+            if (!connected && wantedFetch) {
+                recordFetchFailure(fetchBackoff, millis());
+                failAndMaybeRestart();
+            }
+            if (connected) {
                 if (syncClock) {
                     TimeService::initialize();
                     TimeService::waitForSync();
                     now = TimeService::getCurrentTime();
-                    fetchData = isClockSet(now) && tideData.needsUpdate(now);
+                    fetchData = isClockSet(now) && tideData.needsUpdate(now) &&
+                                shouldAttemptFetch(fetchBackoff, millis());
                 }
                 if (fetchData) {
                     if (TideService::fetchTideData(tideData)) {
@@ -168,14 +199,13 @@ void loop() {
                             Serial.println("Tide data updated successfully");
                         }
                         PreferencesManager::saveTideData(tideData);
-                        retryCount = 0;
+                        recordFetchSuccess(fetchBackoff);
                     } else {
                         if (ENABLE_DEBUG_PRINTS) {
                             Serial.println("Failed to update tide data");
                         }
-                        if (++retryCount >= 3) {
-                            ESP.restart();
-                        }
+                        recordFetchFailure(fetchBackoff, millis());
+                        failAndMaybeRestart();
                     }
                 }
                 WiFiService::disconnect();
