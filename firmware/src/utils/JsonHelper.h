@@ -12,6 +12,6 @@ public:
     
 private:
     static JSONVar serializeExtreme(const TideExtreme& extreme);
-    static void deserializeExtreme(const JSONVar& jsonExtreme, TideExtreme& extreme);
+    static void deserializeExtreme(JSONVar jsonExtreme, TideExtreme& extreme);
     static void adjustTimestampForTimezone(time_t& timestamp, bool toUTC);
 };

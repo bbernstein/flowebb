@@ -80,7 +80,10 @@ JSONVar JsonHelper::serializeExtreme(const TideExtreme& extreme) {
     return jsonExtreme;
 }
 
-void JsonHelper::deserializeExtreme(const JSONVar& jsonExtreme, TideExtreme& extreme) {
+// By value, not const&: JSONVar::operator[] has no const overload, so on a
+// const JSONVar `j["timestamp"]` silently compiles as the built-in subscript
+// "timestamp"[(int)j] and yields 't' (#26).
+void JsonHelper::deserializeExtreme(JSONVar jsonExtreme, TideExtreme& extreme) {
     extreme.timestamp = (time_t)((double)jsonExtreme["timestamp"]);
     adjustTimestampForTimezone(extreme.timestamp, false);
     extreme.height = (double)jsonExtreme["height"];
