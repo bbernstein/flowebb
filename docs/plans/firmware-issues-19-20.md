@@ -1,6 +1,7 @@
-# Plan: firmware issues #19 and #20
+# Plan: firmware issues #19, #20, #26, #27
 
-Branch: `firmware/issues-19-20`. One PR closes both issues.
+Branch: `firmware/issues-19-20`. One PR closes all four issues
+(#26 and #27 were found during the hardware check).
 
 Spec: GitHub issues #19 and #20 (text quoted below), plus `firmware/CLAUDE.md`
 and ADR 0037 (pure logic goes in host-testable code that never includes

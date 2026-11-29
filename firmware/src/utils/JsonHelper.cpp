@@ -6,6 +6,8 @@
 
 #include "JsonHelper.h"
 
+#include <cmath>
+
 String JsonHelper::serializeTideData(const TideData& tideData) {
     JSONVar tideJson;
     
@@ -51,20 +53,43 @@ bool JsonHelper::deserializeTideData(const String& jsonString, TideData& tideDat
         return false;
     }
 
-    // Load basic data
-    tideData.type = (const char*)tideJson["type"];
-    tideData.currentHeight = (double)tideJson["currentHeight"];
-    tideData.lastUpdateTime = (unsigned long)((double)tideJson["lastUpdateTime"]);
-
-    // Load current extreme
-    deserializeExtreme(tideJson["current"], tideData.current);
-
-    // Load future extremes
-    tideData.numExtremes = (int)saved;
-    for(int i = 0; i < tideData.numExtremes; i++) {
-        deserializeExtreme(extremesArray[i], tideData.extremes[i]);
+    // Validate every field into locals before writing tideData, so a bad
+    // cache (for example nulls saved by pre-#26 firmware) is rejected whole.
+    JSONVar lastUpdate = tideJson["lastUpdateTime"];
+    JSONVar height = tideJson["currentHeight"];
+    JSONVar type = tideJson["type"];
+    if (JSON.typeof(lastUpdate) != "number" || JSON.typeof(height) != "number" ||
+        JSON.typeof(type) != "string") {
+        tideData.numExtremes = 0;
+        return false;
+    }
+    double lastUpdateSec = (double)lastUpdate;
+    double heightValue = (double)height;
+    if (!isValidSavedEpoch(lastUpdateSec) || lastUpdateSec < 0 || !std::isfinite(heightValue)) {
+        tideData.numExtremes = 0;
+        return false;
     }
 
+    TideExtreme current;
+    if (!deserializeExtreme(tideJson["current"], current)) {
+        tideData.numExtremes = 0;
+        return false;
+    }
+    TideExtreme parsed[MAX_EXTREMES];
+    int count = (int)saved;
+    for (int i = 0; i < count; i++) {
+        if (!deserializeExtreme(extremesArray[i], parsed[i])) {
+            tideData.numExtremes = 0;
+            return false;
+        }
+    }
+
+    tideData.type = (const char*)type;
+    tideData.currentHeight = heightValue;
+    tideData.lastUpdateTime = (unsigned long)lastUpdateSec;
+    tideData.current = current;
+    for (int i = 0; i < count; i++) tideData.extremes[i] = parsed[i];
+    tideData.numExtremes = count;
     return true;
 }
 
@@ -83,11 +108,24 @@ JSONVar JsonHelper::serializeExtreme(const TideExtreme& extreme) {
 // By value, not const&: JSONVar::operator[] has no const overload, so on a
 // const JSONVar `j["timestamp"]` silently compiles as the built-in subscript
 // "timestamp"[(int)j] and yields 't' (#26).
-void JsonHelper::deserializeExtreme(JSONVar jsonExtreme, TideExtreme& extreme) {
-    extreme.timestamp = (time_t)((double)jsonExtreme["timestamp"]);
+bool JsonHelper::deserializeExtreme(JSONVar jsonExtreme, TideExtreme& extreme) {
+    if (JSON.typeof(jsonExtreme) != "object") return false;
+    JSONVar timestamp = jsonExtreme["timestamp"];
+    JSONVar height = jsonExtreme["height"];
+    JSONVar isHigh = jsonExtreme["isHigh"];
+    if (JSON.typeof(timestamp) != "number" || JSON.typeof(height) != "number" ||
+        JSON.typeof(isHigh) != "boolean") {
+        return false;
+    }
+    double timestampSec = (double)timestamp;
+    double heightValue = (double)height;
+    if (!isValidSavedEpoch(timestampSec) || !std::isfinite(heightValue)) return false;
+
+    extreme.timestamp = (time_t)timestampSec;
     adjustTimestampForTimezone(extreme.timestamp, false);
-    extreme.height = (double)jsonExtreme["height"];
-    extreme.isHigh = (bool)jsonExtreme["isHigh"];
+    extreme.height = heightValue;
+    extreme.isHigh = (bool)isHigh;
+    return true;
 }
 
 void JsonHelper::adjustTimestampForTimezone(time_t& timestamp, bool toUTC) {

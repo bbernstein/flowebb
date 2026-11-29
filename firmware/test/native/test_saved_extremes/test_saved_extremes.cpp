@@ -63,6 +63,39 @@ void test_negative_array_length_is_rejected() {
     TEST_ASSERT_FALSE(isValidSavedExtremeCount(0, -1, kMax));
 }
 
+void test_negative_max_extremes_is_rejected() {
+    TEST_ASSERT_FALSE(isValidSavedExtremeCount(3, 3, -1));
+}
+
+void test_saved_epoch_zero_is_valid() { TEST_ASSERT_TRUE(isValidSavedEpoch(0)); }
+
+void test_saved_epoch_slightly_negative_is_valid() {
+    // An unknown extreme (0) is saved shifted by the zone offset.
+    TEST_ASSERT_TRUE(isValidSavedEpoch(-14400));
+}
+
+void test_saved_epoch_typical_is_valid() {
+    TEST_ASSERT_TRUE(isValidSavedEpoch(1795992240));
+}
+
+void test_saved_epoch_at_time_t_max_is_rejected() {
+    TEST_ASSERT_FALSE(isValidSavedEpoch(2147483647));
+}
+
+void test_saved_epoch_below_headroom_is_rejected() {
+    TEST_ASSERT_FALSE(isValidSavedEpoch(-86401));
+}
+
+void test_saved_epoch_nan_is_rejected() { TEST_ASSERT_FALSE(isValidSavedEpoch(NAN)); }
+
+void test_saved_epoch_infinity_is_rejected() {
+    TEST_ASSERT_FALSE(isValidSavedEpoch(INFINITY));
+}
+
+void test_saved_epoch_negative_infinity_is_rejected() {
+    TEST_ASSERT_FALSE(isValidSavedEpoch(-INFINITY));
+}
+
 int main(int, char**) {
     UNITY_BEGIN();
     RUN_TEST(test_zero_with_empty_array_is_valid);
@@ -76,5 +109,14 @@ int main(int, char**) {
     RUN_TEST(test_infinite_count_is_rejected);
     RUN_TEST(test_huge_count_is_rejected_without_int_cast);
     RUN_TEST(test_negative_array_length_is_rejected);
+    RUN_TEST(test_negative_max_extremes_is_rejected);
+    RUN_TEST(test_saved_epoch_zero_is_valid);
+    RUN_TEST(test_saved_epoch_slightly_negative_is_valid);
+    RUN_TEST(test_saved_epoch_typical_is_valid);
+    RUN_TEST(test_saved_epoch_at_time_t_max_is_rejected);
+    RUN_TEST(test_saved_epoch_below_headroom_is_rejected);
+    RUN_TEST(test_saved_epoch_nan_is_rejected);
+    RUN_TEST(test_saved_epoch_infinity_is_rejected);
+    RUN_TEST(test_saved_epoch_negative_infinity_is_rejected);
     return UNITY_END();
 }

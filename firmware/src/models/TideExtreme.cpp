@@ -61,6 +61,10 @@ bool isValidSavedExtremeCount(double saved, int arrayLen, int maxExtremes) {
     return saved <= limit;
 }
 
+bool isValidSavedEpoch(double sec) {
+    return std::isfinite(sec) && sec >= -86400.0 && sec <= 2147483647.0 - 86400.0;
+}
+
 bool applyTideExtremes(const TideExtreme* parsed, int count, time_t now,
                        TideExtreme& current, TideExtreme* extremes,
                        int& numExtremes, int maxExtremes) {
