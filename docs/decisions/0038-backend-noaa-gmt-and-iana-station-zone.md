@@ -27,12 +27,27 @@ and got 05:38Z. A fixed offset also cannot represent transition days, and
   (`backend/internal/timezone`). Day grouping, cache day keys, and local-time
   strings use that location.
 - Fallback: if the lookup fails, returns an `Etc/*` zone, or its standard
-  offset disagrees with NOAA's `timeZoneCorr`, the station gets a fixed zone
-  at NOAA's offset (the old behavior). Of the 3462 NOAA stations checked, 80
-  (about 2.3%) fall back. Causes: non-US stations where NOAA's correction is a
-  placeholder rather than a real local offset, and a few US border stations
-  that NOAA lists on a neighboring zone (Florida panhandle, Aleutians, parts
-  of Alaska). Those still lack DST.
+  offset disagrees with NOAA's `timeZoneCorr`, the station falls back. Most
+  fall back to a fixed zone at NOAA's offset (the old behavior). The exception
+  is a US border station: if the lat/lon zone is a US DST zone whose standard
+  offset is within 2 hours of NOAA's, the station gets US DST rules at NOAA's
+  standard offset (issue #23).
+  - A real IANA zone is used when one exists at that offset, so the location
+    keeps a name: −5 `America/New_York`, −6 `America/Chicago`, −7
+    `America/Denver`, −8 `America/Los_Angeles`, −9 `America/Anchorage`, −10
+    `America/Adak`.
+  - Otherwise a zone is built from a POSIX rule with US DST rules, for example
+    `<-11>11<-10>,M3.2.0,M11.1.0` (second Sunday of March and first Sunday of
+    November, 02:00 local). It is built once per offset and memoized.
+  - A gap larger than 2 hours suggests bad data, not a zone border, so that
+    station stays fixed.
+  - Survey (2026-11-29, 3502 NOAA prediction stations): 87 fall back. 22 are US
+    stations and get the new rules. The other 65 are non-US or open-ocean
+    points and stay fixed. See `docs/plans/issue-23-us-fallback-dst.md`.
+  - Trade-off, accepted: for Guantanamo Bay (NOAA −4) and the four −11
+    Alaska stations in the Nome zone, NOAA's standard offset itself looks
+    wrong. NOAA stays authoritative, so these stations get NOAA's offset plus
+    one hour in summer.
 - `timeZoneOffsetSeconds` and `Station.timeZoneOffset` are the offset in
   effect at request time. Names, types, and nullability are unchanged.
 - Lookups are memoized per coordinate, and `timezone.Warm()` builds the finder
@@ -61,8 +76,12 @@ and got 05:38Z. A fixed offset also cannot represent transition days, and
 - One offset per response is still approximate for a multi-day range that
   crosses a DST change. Local-time strings are exact. If clients need more, add
   an optional `timeZone` (IANA name) field later; that is backward compatible.
-- Stations that fall back to a fixed offset keep the old DST error. 22 of them
-  are US stations; see issue #23. Web chart labels across a DST change: #22.
+- Stations that fall back to a fixed offset keep the old DST error. These are
+  the 65 non-US or open-ocean fallbacks. The 22 US fallbacks get US DST rules
+  (issue #23). Web chart labels across a DST change: #22.
+- For the trade-off stations (Guantanamo Bay and the −11 Alaska stations), only
+  local-time strings, station-day bounds, and the reported offset change. The
+  instants are unaffected, because NOAA data is fetched in GMT.
 - The tzf finder holds about 45 MB of live heap. With Go's default GC target,
   measured Lambda Max Memory Used went from 48 MB to 147 MB of the 256 MB
   configured (2026-11-28). If it nears 200 MB, set `GOMEMLIMIT` or raise the
