@@ -52,6 +52,15 @@ int splitTideExtremes(const TideExtreme* all, int count, time_t now,
     return numFuture;
 }
 
+bool isValidSavedExtremeCount(double saved, int arrayLen, int maxExtremes) {
+    if (!std::isfinite(saved) || saved < 0 || saved != std::floor(saved)) {
+        return false;
+    }
+    if (arrayLen < 0 || maxExtremes < 0) return false;
+    int limit = arrayLen < maxExtremes ? arrayLen : maxExtremes;
+    return saved <= limit;
+}
+
 bool applyTideExtremes(const TideExtreme* parsed, int count, time_t now,
                        TideExtreme& current, TideExtreme* extremes,
                        int& numExtremes, int maxExtremes) {

@@ -37,21 +37,31 @@ bool JsonHelper::deserializeTideData(const String& jsonString, TideData& tideDat
         return false;
     }
     
+    // Validate the extremes count before touching tideData: a corrupt or
+    // foreign save must not overrun extremes[] (issue #19).
+    JSONVar extremesArray = tideJson["extremes"];
+    int arrayLen = JSON.typeof(extremesArray) == "array" ? extremesArray.length() : 0;
+    JSONVar savedCount = tideJson["numExtremes"];
+    double saved = JSON.typeof(savedCount) == "number" ? (double)savedCount : -1.0;
+    if (!isValidSavedExtremeCount(saved, arrayLen, MAX_EXTREMES)) {
+        tideData.numExtremes = 0;
+        return false;
+    }
+
     // Load basic data
     tideData.type = (const char*)tideJson["type"];
     tideData.currentHeight = (double)tideJson["currentHeight"];
     tideData.lastUpdateTime = (unsigned long)((double)tideJson["lastUpdateTime"]);
-    
+
     // Load current extreme
     deserializeExtreme(tideJson["current"], tideData.current);
-    
+
     // Load future extremes
-    tideData.numExtremes = (int)tideJson["numExtremes"];
-    JSONVar extremesArray = tideJson["extremes"];
+    tideData.numExtremes = (int)saved;
     for(int i = 0; i < tideData.numExtremes; i++) {
         deserializeExtreme(extremesArray[i], tideData.extremes[i]);
     }
-    
+
     return true;
 }
 

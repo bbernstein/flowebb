@@ -3,6 +3,7 @@
 #include <Arduino_JSON.h>
 #include "../models/TideData.h"
 #include "../config/config.h"
+#include "../models/TideExtreme.h"
 
 class JsonHelper {
 public:
