@@ -31,7 +31,7 @@ export interface TideData {
     timeZoneOffsetSeconds: number;
 }
 
-const TIDE_QUERY = gql`
+export const TIDE_QUERY = gql`
     query GetTides($stationId: ID!, $startDateTime: String!, $endDateTime: String!) {
         tides(stationId: $stationId, startDateTime: $startDateTime, endDateTime: $endDateTime) {
             localTime
@@ -40,10 +40,12 @@ const TIDE_QUERY = gql`
             tideType
             timeZoneOffsetSeconds
             predictions {
+                localTime
                 timestamp
                 height
             }
             extremes {
+                localTime
                 type
                 timestamp
                 height
