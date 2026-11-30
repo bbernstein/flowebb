@@ -3,7 +3,7 @@ import Highcharts, { Point } from 'highcharts';
 import HighchartsReact from 'highcharts-react-official';
 import { Box } from '@mui/material';
 import { useTideContext } from '@/context/TideContext';
-import { formatStationTime, getStationDayBounds } from '@/utils/dateTime';
+import { buildOffsetLookup, formatStationTime, getStationDayBounds } from '@/utils/dateTime';
 
 export default function TideChart() {
     const { tideData, fetchTideData } = useTideContext();
@@ -26,9 +26,13 @@ export default function TideChart() {
             if (Math.floor(oldHour / 6) !== Math.floor(newHour / 6)) {
                 // Refresh the tide data
                 if (tideData?.nearestStation) {
+                    const offsetAtNow = buildOffsetLookup(
+                        [...(tideData.predictions ?? []), ...(tideData.extremes ?? [])],
+                        tideData.timeZoneOffsetSeconds
+                    );
                     const { startDateTime, endDateTime } = getStationDayBounds(
                         newTime,
-                        tideData.timeZoneOffsetSeconds
+                        offsetAtNow(newTime)
                     );
                     console.log("TideChart calling fetchTideData", tideData.nearestStation, startDateTime, endDateTime);
                     fetchTideData(tideData.nearestStation, startDateTime, endDateTime);
@@ -72,6 +76,13 @@ export default function TideChart() {
     if (!tideData.extremes) {
         tideData.extremes = [];
     }
+
+    // Offset in effect at each instant, read from the points' own localTime,
+    // so labels stay right across a DST change inside the window.
+    const offsetAt = buildOffsetLookup(
+        [...tideData.predictions, ...tideData.extremes],
+        tideData.timeZoneOffsetSeconds
+    );
     const mergedData: CustomPoint[] = [
         ...tideData.predictions.map(p => ({
             x: p.timestamp,
@@ -125,7 +136,7 @@ export default function TideChart() {
                 formatter: function() {
                     return formatStationTime(
                         typeof this.value === 'string' ? parseInt(this.value) : this.value,
-                        tideData.timeZoneOffsetSeconds
+                        offsetAt(typeof this.value === 'string' ? parseInt(this.value) : this.value)
                     );
                 },
                 style: {
@@ -176,7 +187,7 @@ export default function TideChart() {
                 if (nearestExtreme) {
                     // If near an extreme, show that point's data instead
                     return `
-                        <b>${formatStationTime(nearestExtreme.timestamp, tideData.timeZoneOffsetSeconds)}</b><br/>
+                        <b>${formatStationTime(nearestExtreme.timestamp, offsetAt(nearestExtreme.timestamp))}</b><br/>
                         Height: ${nearestExtreme.height.toFixed(2)} ft<br/>
                         <strong>${nearestExtreme.type} Tide</strong>
                     `;
@@ -184,7 +195,7 @@ export default function TideChart() {
 
                 // Default tooltip for regular points
                 return `
-                    <b>${formatStationTime(this.x, tideData.timeZoneOffsetSeconds)}</b><br/>
+                    <b>${formatStationTime(this.x, offsetAt(this.x))}</b><br/>
                     Height: ${(this.y || 0).toFixed(2)} ft
                 `;
             },

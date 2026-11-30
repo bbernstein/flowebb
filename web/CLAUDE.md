@@ -71,5 +71,6 @@ Key decisions:
 - [0017: Remember the last location and station in browser storage](../docs/decisions/0017-persist-last-location-and-station.md)
 - [0029: Picking a location always selects the nearest station](../docs/decisions/0029-auto-select-nearest-station.md)
 - [0007: Map waits for the stored location and fits bounds to the click plus stations](../docs/decisions/0007-map-loading-and-bounds.md)
+- [0040: The web chart labels each time with the offset implied by its own localTime](../docs/decisions/0040-web-chart-offset-from-local-time.md)
 - [0012: Highcharts for the tide chart; accessibility module currently disabled](../docs/decisions/0012-highcharts-tide-chart-accessibility.md)
 - [0006: Use Material UI for web components, not Tailwind or shadcn/ui](../docs/decisions/0006-mui-component-library.md)
