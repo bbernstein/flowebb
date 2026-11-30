@@ -41,7 +41,8 @@ browser's zone for part of the work, so a visitor's own DST rules could leak in.
 - A tick within 3 minutes of the transition instant (half the 6-minute
   prediction spacing) may take either side's offset.
 - Stored `Station.timeZoneOffset` is unchanged and is not used for display.
-- No API change.
+- No schema or backend change. The tide query now also requests the existing
+  `localTime` field on predictions and extremes (an additive, client-only change).
 
 ## Platforms
 

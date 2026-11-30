@@ -154,7 +154,9 @@ export const offsetFromLocalTime = (localTime: string, timestamp: number): numbe
         Number(m[4]), Number(m[5]), m[6] ? Number(m[6]) : 0
     );
     const offset = Math.round((wallMs - timestamp) / 1000);
-    return Number.isFinite(offset) ? offset : null;
+    // Bound to the range the backend validates; out-of-range fields (e.g. month 13)
+    // roll over in Date.UTC into a finite but wrong offset.
+    return Number.isFinite(offset) && offset >= -43200 && offset <= 50400 ? offset : null;
 };
 
 /** Returns the station UTC offset in seconds for a UTC-millisecond timestamp. */

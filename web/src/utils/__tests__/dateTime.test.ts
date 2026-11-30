@@ -159,6 +159,22 @@ describe('datetime utilities', () => {
         it('returns null when the timestamp is not finite', () => {
             expect(offsetFromLocalTime('2024-01-01T12:00:00', NaN)).toBeNull();
         });
+
+        it('returns null for out-of-range fields that Date.UTC would roll over', () => {
+            expect(offsetFromLocalTime('2027-13-14T03:00:00', Date.parse('2027-03-14T07:00:00Z'))).toBeNull();
+        });
+
+        it('returns null when the offset is beyond +14h or -12h', () => {
+            const t = ts('2024-01-01T00:00:00Z');
+            expect(offsetFromLocalTime('2024-01-01T15:00:00', t)).toBeNull();
+            expect(offsetFromLocalTime('2023-12-31T11:59:00', t)).toBeNull();
+        });
+
+        it('accepts the boundary offsets +14h and -12h', () => {
+            const t = ts('2024-01-01T00:00:00Z');
+            expect(offsetFromLocalTime('2024-01-01T14:00:00', t)).toBe(50400);
+            expect(offsetFromLocalTime('2023-12-31T12:00:00', t)).toBe(-43200);
+        });
     });
 
     describe('buildOffsetLookup', () => {
