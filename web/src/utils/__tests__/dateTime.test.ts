@@ -7,7 +7,9 @@ import {
     formatStationDateTime,
     formatStationTime,
     formatTime,
-    getStationDayBounds
+    getStationDayBounds,
+    offsetFromLocalTime,
+    buildOffsetLookup
 } from '../dateTime';
 
 describe('datetime utilities', () => {
@@ -133,6 +135,90 @@ describe('datetime utilities', () => {
                     .toEqual({ label, startDateTime: start, endDateTime: end, startOfDay: startIso });
                 expect(r.spanMs).toBe(48 * 3600 * 1000);
             });
+        });
+    });
+
+    describe('offsetFromLocalTime', () => {
+        const ts = (iso: string) => new Date(iso).getTime();
+
+        it('derives the offset in seconds from localTime and timestamp', () => {
+            expect(offsetFromLocalTime('2027-03-14T01:54:00', ts('2027-03-14T06:54:00Z'))).toBe(-18000); // EST
+            expect(offsetFromLocalTime('2027-03-14T03:00:00', ts('2027-03-14T07:00:00Z'))).toBe(-14400); // EDT
+            expect(offsetFromLocalTime('2024-01-01T17:30:00', ts('2024-01-01T12:00:00Z'))).toBe(19800); // +05:30
+        });
+
+        it('accepts localTime without seconds', () => {
+            expect(offsetFromLocalTime('2024-01-01T07:00', ts('2024-01-01T12:00:00Z'))).toBe(-18000);
+        });
+
+        it('returns null for unparseable input', () => {
+            expect(offsetFromLocalTime('garbage', ts('2024-01-01T12:00:00Z'))).toBeNull();
+            expect(offsetFromLocalTime('', ts('2024-01-01T12:00:00Z'))).toBeNull();
+        });
+
+        it('returns null when the timestamp is not finite', () => {
+            expect(offsetFromLocalTime('2024-01-01T12:00:00', NaN)).toBeNull();
+        });
+    });
+
+    describe('buildOffsetLookup', () => {
+        const ts = (iso: string) => new Date(iso).getTime();
+        const pts = [
+            { timestamp: ts('2027-03-14T07:00:00Z'), localTime: '2027-03-14T03:00:00' },
+            { timestamp: ts('2027-03-14T06:54:00Z'), localTime: '2027-03-14T01:54:00' },
+            { timestamp: ts('2027-03-14T07:06:00Z'), localTime: 'bad' }, // skipped
+        ];
+
+        it('returns the nearest point offset across a DST change, given unsorted points', () => {
+            const at = buildOffsetLookup(pts, -99);
+            expect(at(ts('2027-03-14T06:54:00Z'))).toBe(-18000);
+            expect(at(ts('2027-03-14T06:56:00Z'))).toBe(-18000);
+            expect(at(ts('2027-03-14T06:58:00Z'))).toBe(-14400);
+            expect(at(ts('2027-03-14T00:00:00Z'))).toBe(-18000);
+            expect(at(ts('2027-03-15T00:00:00Z'))).toBe(-14400);
+        });
+
+        it('uses the earlier point on a tie', () => {
+            const at = buildOffsetLookup(pts, -99);
+            expect(at(ts('2027-03-14T06:57:00Z'))).toBe(-18000);
+        });
+
+        it('returns the fallback when there are no usable points', () => {
+            expect(buildOffsetLookup([], -18000)(0)).toBe(-18000);
+            expect(buildOffsetLookup([{ timestamp: 0, localTime: 'x' }], -18000)(0)).toBe(-18000);
+        });
+    });
+
+    describe('formatStationTime browser-zone independence', () => {
+        it('formatStationTime is independent of the browser timezone', () => {
+            const sourcePath = path.resolve(__dirname, '../dateTime.tsx');
+            const run = (zone: string) => {
+                const script = `
+                    const ts = require('typescript');
+                    const src = require('fs').readFileSync(process.argv[1], 'utf8');
+                    const out = ts.transpileModule(src, { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2020 } });
+                    const m = { exports: {} };
+                    new Function('module', 'exports', out.outputText)(m, m.exports);
+                    console.log(JSON.stringify({
+                        tzOffset: new Date('2027-03-14T09:30:00Z').getTimezoneOffset(),
+                        time: m.exports.formatStationTime(Date.parse('2027-03-14T09:30:00Z'), -14400),
+                        dateTime: m.exports.formatStationDateTime(Date.parse('2027-03-14T09:30:00Z'), -14400),
+                    }));
+                `;
+                const stdout = execFileSync(process.execPath, ['-e', script, sourcePath], {
+                    env: { ...process.env, TZ: zone },
+                    cwd: path.resolve(__dirname, '../../..'),
+                    encoding: 'utf8'
+                });
+                return JSON.parse(stdout) as { tzOffset: number; time: string; dateTime: string };
+            };
+            const la = run('America/Los_Angeles');
+            const utc = run('UTC');
+            expect(la.tzOffset).toBe(480); // still PST at 09:30Z; the change is at 10:00Z
+            expect(utc.tzOffset).toBe(0);
+            expect(la.time).toBe('05:30 AM');
+            expect(utc.time).toBe('05:30 AM');
+            expect(la.dateTime).toBe(utc.dateTime);
         });
     });
 

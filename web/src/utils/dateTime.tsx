@@ -3,13 +3,15 @@
  * Formats a time in a timezone-aware way, handling Node version compatibility
  */
 const formatTimeWithTimezone = (date: Date, offsetSeconds: number): string => {
-    // Create a new date adjusted for the timezone offset
-    const localDate = new Date(date.getTime() + (date.getTimezoneOffset() * 60 * 1000) + (offsetSeconds * 1000));
+    // Shift to station wall clock, then format as UTC so the browser's zone
+    // (and its DST rules) never applies.
+    const localDate = new Date(date.getTime() + (offsetSeconds * 1000));
 
     return localDate.toLocaleTimeString('en-US', {
         hour: '2-digit',
         minute: '2-digit',
-        hour12: true
+        hour12: true,
+        timeZone: 'UTC'
     });
 };
 
@@ -43,14 +45,15 @@ export const formatStationDateTime = (timestamp: number, offsetSeconds: number |
     const date = new Date(timestamp);
     if (offsetSeconds !== null) {
         // Convert to station's timezone
-        const localDate = new Date(date.getTime() + (date.getTimezoneOffset() * 60 * 1000) + (offsetSeconds * 1000));
+        const localDate = new Date(date.getTime() + (offsetSeconds * 1000));
         return localDate.toLocaleString('en-US', {
             weekday: 'short',
             day: '2-digit',
             month: 'short',
             hour: '2-digit',
             minute: '2-digit',
-            hour12: true
+            hour12: true,
+            timeZone: 'UTC'
         });
     }
     return date.toLocaleString();
@@ -131,4 +134,72 @@ export const formatDisplayDateTime = (localTime: string): string => {
         minute: '2-digit',
         hour12: true
     });
+};
+
+const LOCAL_TIME_RE = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})(?::(\d{2}))?$/;
+
+/**
+ * Derives a station's UTC offset (seconds) from one API point: its zoneless
+ * station wall-clock `localTime` and its UTC-millisecond `timestamp`.
+ * Parsed with Date.UTC, never `new Date(localTime)`, which uses the browser zone.
+ * @returns offset in seconds, or null if localTime is unparseable
+ */
+export const offsetFromLocalTime = (localTime: string, timestamp: number): number | null => {
+    const m = LOCAL_TIME_RE.exec(localTime);
+    if (!m) {
+        return null;
+    }
+    const wallMs = Date.UTC(
+        Number(m[1]), Number(m[2]) - 1, Number(m[3]),
+        Number(m[4]), Number(m[5]), m[6] ? Number(m[6]) : 0
+    );
+    const offset = Math.round((wallMs - timestamp) / 1000);
+    return Number.isFinite(offset) ? offset : null;
+};
+
+/** Returns the station UTC offset in seconds for a UTC-millisecond timestamp. */
+export type OffsetLookup = (timestamp: number) => number;
+
+/**
+ * Builds a lookup returning the offset of the data point nearest in time, so
+ * labels follow the station's DST changes. Ties pick the earlier point;
+ * points with unparseable localTime are skipped; with none, `fallbackSeconds`.
+ */
+export const buildOffsetLookup = (
+    points: ReadonlyArray<{ timestamp: number; localTime: string }>,
+    fallbackSeconds: number
+): OffsetLookup => {
+    const entries: Array<{ t: number; off: number }> = [];
+    for (const p of points) {
+        const off = offsetFromLocalTime(p.localTime, p.timestamp);
+        if (off !== null) {
+            entries.push({ t: p.timestamp, off });
+        }
+    }
+    entries.sort((a, b) => a.t - b.t);
+    if (entries.length === 0) {
+        return () => fallbackSeconds;
+    }
+    return (timestamp: number) => {
+        // First index with t >= timestamp.
+        let lo = 0;
+        let hi = entries.length;
+        while (lo < hi) {
+            const mid = (lo + hi) >> 1;
+            if (entries[mid].t < timestamp) {
+                lo = mid + 1;
+            } else {
+                hi = mid;
+            }
+        }
+        if (lo === 0) {
+            return entries[0].off;
+        }
+        if (lo === entries.length) {
+            return entries[lo - 1].off;
+        }
+        const before = entries[lo - 1];
+        const after = entries[lo];
+        return timestamp - before.t <= after.t - timestamp ? before.off : after.off;
+    };
 };
