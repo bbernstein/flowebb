@@ -15,12 +15,12 @@ Read the root `CLAUDE.md` first. Run every command below from `web/`.
 | Path | Contents |
 |---|---|
 | `src/app/` | App Router entry (`layout.tsx`, `page.tsx`, `providers.tsx`) |
-| `src/components/` | `TideInfo`, `TideChart`, `Map`, `LocationButton`, `BuildInfo` |
+| `src/components/` | `TideInfo`, `TideChart`, `Map`, `LocationButton`, `BuildInfo`, `MoonRow`, `MoonIcon`, `MoonDetails` |
 | `src/context/` | `TideContext`, `StationContext`: GraphQL queries and state |
 | `src/apollo/client.ts` | Apollo client setup |
 | `src/config/environment.ts` | reads `NEXT_PUBLIC_API_URL` (defaults to `http://localhost:8080`) |
 | `src/hooks/` | `useTideDays` (per-station-day cache and fetch), `useChartPan` (drag, momentum, wheel, keys), `useElementWidth` |
-| `src/types/`, `src/utils/` | types; utilities with tests in `src/utils/__tests__/` |
+| `src/types/`, `src/utils/` | types; utilities (including `moon`, `moonDays`, `moonText`) with tests in `src/utils/__tests__/` |
 | `scripts/deploy-frontend.sh` | build + S3 sync + CloudFront invalidation |
 
 ## Commands
@@ -76,5 +76,6 @@ Key decisions:
 - [0042: The tide chart is a draggable, fixed-scale strip with a per-day client cache](../docs/decisions/0042-draggable-fixed-scale-tide-chart.md)
 - [0043: The tide chart is zoomable between 15 px/hour and a week per screen](../docs/decisions/0043-zoomable-tide-chart.md)
 - [0044: The tide chart jumps to a date with the browser's native date input](../docs/decisions/0044-chart-date-jump-native-input.md)
+- [0045: The tide chart shows a daily moon row computed in the browser](../docs/decisions/0045-tide-chart-moon-row.md)
 - [0012: Highcharts for the tide chart; accessibility module currently disabled](../docs/decisions/0012-highcharts-tide-chart-accessibility.md)
 - [0006: Use Material UI for web components, not Tailwind or shadcn/ui](../docs/decisions/0006-mui-component-library.md)

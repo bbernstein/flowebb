@@ -50,6 +50,7 @@ Each record is listed once, under the platform it mainly constrains. Its
 - [0042: The tide chart is a draggable, fixed-scale strip with a per-day client cache](0042-draggable-fixed-scale-tide-chart.md). Accepted (amended by 0043).
 - [0043: The tide chart is zoomable between 15 px/hour and a week per screen](0043-zoomable-tide-chart.md). Accepted.
 - [0044: The tide chart jumps to a date with the browser's native date input](0044-chart-date-jump-native-input.md). Accepted.
+- [0045: The tide chart shows a daily moon row computed in the browser](0045-tide-chart-moon-row.md). Accepted.
 
 ### WWW
 
