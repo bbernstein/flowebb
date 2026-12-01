@@ -6,7 +6,13 @@ import { MS_PER_DAY, msToPx, stripTranslateX } from '@/utils/chartScale';
 import { TideData } from '@/context/TideContext';
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
-const mockCapture: { options: any; mounts: number } = { options: null, mounts: 0 };
+// `renders` counts chart updates: the real HighchartsReact is memo'd and calls
+// chart.update on each render, so the mock is memo'd too.
+const mockCapture: { options: any; mounts: number; renders: number } = {
+    options: null,
+    mounts: 0,
+    renders: 0,
+};
 const mockChart = {
     tooltip: { hide: jest.fn() },
     xAxis: [{ removePlotLine: jest.fn() }],
@@ -17,14 +23,15 @@ jest.mock('highcharts-react-official', () => {
     const R = jest.requireActual('react');
     return {
         __esModule: true,
-        default: R.forwardRef((props: { options: unknown }, ref: unknown) => {
+        default: R.memo(R.forwardRef((props: { options: unknown }, ref: unknown) => {
             mockCapture.options = props.options;
+            mockCapture.renders++;
             R.useImperativeHandle(ref, () => ({ chart: mockChart }));
             R.useEffect(() => {
                 mockCapture.mounts++;
             }, []);
             return R.createElement('div', { 'data-testid': 'hc' });
-        }),
+        })),
     };
 });
 
@@ -40,6 +47,8 @@ jest.mock('@/context/TideContext', () => ({
 
 // Records ensureRange calls; the wrapper keeps the hook's stable identity.
 const mockEnsureCalls: Array<[number, number]> = [];
+/** The real (unwrapped) ensureRange from the latest render. */
+const mockDays: { ensureRange: ((a: number, b: number) => void) | null } = { ensureRange: null };
 const mockWrapped = new WeakMap<object, (a: number, b: number) => void>();
 jest.mock('@/hooks/useTideDays', () => {
     const actual = jest.requireActual('@/hooks/useTideDays');
@@ -47,6 +56,7 @@ jest.mock('@/hooks/useTideDays', () => {
         ...actual,
         useTideDays: (...args: unknown[]) => {
             const days = actual.useTideDays(...args);
+            mockDays.ensureRange = days.ensureRange;
             let wrapped = mockWrapped.get(days.ensureRange);
             if (!wrapped) {
                 wrapped = (a: number, b: number) => {
@@ -154,6 +164,7 @@ describe('TideChart', () => {
         jest.spyOn(Element.prototype, 'clientWidth', 'get').mockReturnValue(300);
         mockCapture.options = null;
         mockCapture.mounts = 0;
+        mockCapture.renders = 0;
         mockEnsureCalls.length = 0;
         mockChart.tooltip.hide.mockClear();
         mockChart.xAxis[0].removePlotLine.mockClear();
@@ -424,6 +435,124 @@ describe('TideChart', () => {
         expect(mockCapture.options.xAxis.plotLines[0].value).toBe(NOW + 60_000);
         // Following: the strip moved one minute (0.25 px) left so now stays centered.
         expect(transformX()).toBeCloseTo(x0 - 0.25);
+    });
+
+    describe('anti-goals', () => {
+        it('drag frames inside the window cause no chart update', async () => {
+            render(ui());
+            await flush();
+            const vp = screen.getByTestId('tide-viewport');
+            const options = mockCapture.options;
+            const renders = mockCapture.renders;
+            const x0 = transformX();
+
+            const calls = query.mock.calls.length;
+
+            // 600 px left = 40 h ahead, still inside the window; pauses past the
+            // 200 ms prefetch throttle so new days are requested mid-drag.
+            fireEvent.pointerDown(vp, { clientX: 700, buttons: 1, pointerId: 1 });
+            for (let x = 640; x >= 100; x -= 60) {
+                act(() => {
+                    jest.advanceTimersByTime(250);
+                });
+                fireEvent.pointerMove(vp, { clientX: x, buttons: 1, pointerId: 1 });
+            }
+            expect(transformX()).toBeCloseTo(x0 - 600);
+            expect(mockCapture.options.xAxis.min).toBe(options.xAxis.min);
+            // Days were marked loading (a React render), but the chart's
+            // options kept their identity: no chart.update per frame.
+            expect(query.mock.calls.length).toBeGreaterThan(calls);
+            expect(mockCapture.options).toBe(options);
+            expect(mockCapture.renders).toBe(renders);
+            fireEvent.pointerUp(vp, { clientX: 100, buttons: 0, pointerId: 1 });
+            await flush();
+        });
+
+        it('a re-window moves the strip origin without a visible jump', async () => {
+            render(ui());
+            await flush();
+            const vp = screen.getByTestId('tide-viewport');
+            const min0 = mockCapture.options.xAxis.min;
+
+            // Four days ahead: past the 34 h margin (150 px + 1 day) of the window end.
+            fireEvent.wheel(vp, { deltaX: 96 * 15, deltaY: 0 });
+            const min1 = mockCapture.options.xAxis.min;
+            expect(min1).not.toBe(min0);
+            expect(min1 % MS_PER_DAY).toBe(0);
+            expect(transformX()).toBeCloseTo(stripTranslateX(min1, NOW + 96 * HOUR, 300));
+            await flush();
+            expect(transformX()).toBeCloseTo(stripTranslateX(min1, NOW + 96 * HOUR, 300));
+        });
+
+        it('widening the viewport widens the window around the same center', async () => {
+            let width = 300;
+            jest.spyOn(Element.prototype, 'clientWidth', 'get').mockImplementation(() => width);
+            let notify: (() => void) | null = null;
+            const g = globalThis as { ResizeObserver?: unknown };
+            const original = g.ResizeObserver;
+            g.ResizeObserver = class {
+                constructor(cb: () => void) {
+                    notify = cb;
+                }
+                observe() {}
+                disconnect() {}
+            };
+            try {
+                render(ui());
+                await flush();
+                expect(mockCapture.options.chart.width).toBeLessThan(3000);
+
+                width = 3000;
+                act(() => notify?.());
+                const { chart, xAxis } = mockCapture.options;
+                expect(chart.width).toBeGreaterThan(3000);
+                expect(transformX()).toBeCloseTo(stripTranslateX(xAxis.min, NOW, 3000));
+                await flush();
+            } finally {
+                g.ResizeObserver = original;
+            }
+        });
+
+        it('data arriving outside the rendered window does not rebuild options', async () => {
+            render(ui());
+            const before = mockCapture.options;
+            await flush();
+            // Positive control: the edge days inside the window loaded and redrew.
+            expect(mockCapture.options).not.toBe(before);
+
+            const options = mockCapture.options;
+            const renders = mockCapture.renders;
+            const callsBefore = query.mock.calls.length;
+            act(() => mockDays.ensureRange!(NOW + 30 * MS_PER_DAY, NOW + 32 * MS_PER_DAY));
+            await flush();
+            expect(query.mock.calls.length).toBeGreaterThan(callsBefore);
+            expect(mockCapture.options).toBe(options);
+            expect(mockCapture.renders).toBe(renders);
+        });
+
+        it('the Now button appears on a clock tick once now drifts over an hour away', async () => {
+            render(ui());
+            await flush();
+            const vp = screen.getByTestId('tide-viewport');
+            // 10 px right: the center is 40 minutes before now.
+            fireEvent.pointerDown(vp, { clientX: 200, buttons: 1, pointerId: 1 });
+            fireEvent.pointerMove(vp, { clientX: 210, buttons: 1, pointerId: 1 });
+            fireEvent.pointerUp(vp, { clientX: 210, buttons: 0, pointerId: 1 });
+            await flush();
+            expect(screen.queryByRole('button', { name: 'Now' })).toBeNull();
+
+            act(() => {
+                jest.advanceTimersByTime(19 * 60_000);
+            });
+            await flush();
+            expect(screen.queryByRole('button', { name: 'Now' })).toBeNull();
+
+            act(() => {
+                jest.advanceTimersByTime(2 * 60_000);
+            });
+            await flush();
+            expect(screen.getByRole('button', { name: 'Now' })).toBeInTheDocument();
+        });
     });
 
     it('renders nothing without tide data', () => {

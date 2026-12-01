@@ -23,7 +23,7 @@ import {
     stripTranslateX,
     YRange,
 } from '@/utils/chartScale';
-import { addDays, dayKeyAt, dayKeysBetween, stationMidnightOf } from '@/utils/tideDays';
+import { addDays, DayData, dayKeyAt, dayKeysBetween, stationMidnightOf } from '@/utils/tideDays';
 import type { PanCallbacks, PanController } from '@/utils/panController';
 
 /** Days loaded beyond each edge of the viewport. */
@@ -37,6 +37,30 @@ const UPDATE_ARGS: [boolean, boolean, boolean] = [true, true, false];
 const LOAD_ERROR_TEXT = "Couldn't load tides";
 const VIEWPORT_LABEL =
     'Tide chart. Drag or use arrow keys to move through time; Home returns to now.';
+
+/**
+ * Cheap content key for the window's points. Days only ever gain points
+ * (merged by timestamp), so counts plus the end timestamps change whenever
+ * the points do.
+ */
+const dataSignature = (data: DayData): string => {
+    const { predictions: p, extremes: e } = data;
+    return [
+        p.length,
+        p[0]?.timestamp,
+        p[p.length - 1]?.timestamp,
+        e.length,
+        e[0]?.timestamp,
+        e[e.length - 1]?.timestamp,
+    ].join(',');
+};
+
+/** Returns the first value seen for `key`, until `key` changes. */
+function useStableValue<T>(value: T, key: string): T {
+    const ref = useRef<{ key: string; value: T } | null>(null);
+    if (ref.current === null || ref.current.key !== key) ref.current = { key, value };
+    return ref.current.value;
+}
 
 const sameWindow = (a: RenderWindow, b: RenderWindow): boolean =>
     a.startTime === b.startTime && a.endTime === b.endTime;
@@ -74,7 +98,9 @@ export default function TideChart() {
     const widthRef = useRef(width);
     widthRef.current = width;
 
-    const [win, setWin] = useState<RenderWindow>(() => renderWindowFor(Date.now(), offsetAt));
+    const [win, setWin] = useState<RenderWindow>(() =>
+        renderWindowFor(Date.now(), offsetAt, widthRef.current),
+    );
     const [yRange, setYRange] = useState<YRange | null>(null);
     const [showNow, setShowNow] = useState(false);
     const [now, setNow] = useState(() => Date.now());
@@ -86,7 +112,7 @@ export default function TideChart() {
         setViewStation(station);
         setYRange(null);
         setShowNow(false);
-        setWin(renderWindowFor(Date.now(), offsetAt));
+        setWin(renderWindowFor(Date.now(), offsetAt, widthRef.current));
     }
 
     /** The window the strip is drawn for; the transform must use this one. */
@@ -115,7 +141,7 @@ export default function TideChart() {
     const rewindowIfNeeded = useCallback(
         (center: number) => {
             if (!needsRewindow(requestedWinRef.current, center, widthRef.current)) return;
-            const next = renderWindowFor(center, offsetAt);
+            const next = renderWindowFor(center, offsetAt, widthRef.current);
             if (sameWindow(next, requestedWinRef.current)) return;
             requestedWinRef.current = next;
             setWin(next);
@@ -175,7 +201,9 @@ export default function TideChart() {
         committedWinRef.current = win;
         requestedWinRef.current = win;
         applyTransform();
-    }, [win, width, controller, ready, applyTransform]);
+        // A wider viewport may need a wider window.
+        rewindowIfNeeded(controller.center);
+    }, [win, width, controller, ready, applyTransform, rewindowIfNeeded]);
 
     // Load the days around the starting view (and again for a new station).
     useEffect(() => {
@@ -194,7 +222,13 @@ export default function TideChart() {
         const timer = setInterval(() => {
             const t = Date.now();
             setNow(t);
-            controllerRef.current?.followTo(t);
+            const controller = controllerRef.current;
+            if (!controller) return;
+            controller.followTo(t);
+            // A still, non-following view drifts away from now as time passes.
+            if (!controller.isDragging() && !controller.isGliding()) {
+                setShowNow(Math.abs(controller.center - t) > SHOW_NOW_THRESHOLD_MS);
+            }
         }, CLOCK_TICK_MS);
         return () => clearInterval(timer);
     }, []);
@@ -212,12 +246,19 @@ export default function TideChart() {
             end: stationMidnightOf(addDays(key, 1), offsetAt),
         }));
     }, [win, offsetAt, version]);
-    const dayStarts = useMemo(() => days.map((d) => d.start), [days]);
-
-    const data = useMemo(() => {
+    // Every chunk arrival bumps `version`, but the chart redraws only when
+    // what it shows changed: same-content values keep their identity, so
+    // options (and HighchartsReact, which is memo'd) stay put.
+    const starts = days.map((d) => d.start);
+    const dayStarts = useStableValue(starts, starts.join(','));
+    const freshData = useMemo(() => {
         void version;
         return pointsBetween(win.startTime, win.endTime);
     }, [version, win, pointsBetween]);
+    const data = useStableValue(
+        freshData,
+        `${win.startTime}:${win.endTime}:${dataSignature(freshData)}`,
+    );
 
     const isDragging = useCallback(() => controllerRef.current?.isDragging() ?? false, []);
 

@@ -59,21 +59,29 @@ export interface RenderWindow {
     endTime: number;
 }
 
-/** center ± 3.5 days, widened outward to station-local midnights. */
-export const renderWindowFor = (centerTime: number, offsetAt: OffsetLookup): RenderWindow => ({
-    startTime: stationMidnightOf(dayKeyAt(centerTime - RENDER_HALF_SPAN_MS, offsetAt), offsetAt),
-    endTime: stationMidnightOf(
-        addDays(dayKeyAt(centerTime + RENDER_HALF_SPAN_MS, offsetAt), 1),
-        offsetAt,
-    ),
-});
+/** Half span of the rendered window: 3.5 days, or half the viewport + 2 days if wider. */
+const renderHalfSpan = (viewportWidth: number): number =>
+    Math.max(RENDER_HALF_SPAN_MS, pxToMs(viewportWidth / 2) + 2 * MS_PER_DAY);
 
-/** True when the viewport is within 1.5 viewport widths of a window edge. */
+/** center ± the half span (see renderHalfSpan), widened outward to station midnights. */
+export const renderWindowFor = (
+    centerTime: number,
+    offsetAt: OffsetLookup,
+    viewportWidth: number,
+): RenderWindow => {
+    const half = renderHalfSpan(viewportWidth);
+    return {
+        startTime: stationMidnightOf(dayKeyAt(centerTime - half, offsetAt), offsetAt),
+        endTime: stationMidnightOf(addDays(dayKeyAt(centerTime + half, offsetAt), 1), offsetAt),
+    };
+};
+
+/** True when the viewport plus 1 day on either side no longer fits inside the window. */
 export const needsRewindow = (
     win: RenderWindow,
     centerTime: number,
     viewportWidth: number,
 ): boolean => {
-    const margin = pxToMs(1.5 * viewportWidth);
+    const margin = pxToMs(viewportWidth / 2) + MS_PER_DAY;
     return centerTime - margin < win.startTime || centerTime + margin > win.endTime;
 };
