@@ -13,6 +13,9 @@ import YAxisOverlay from '@/components/YAxisOverlay';
 import {
     buildStripOptions,
     CHART_HEIGHT,
+    installGapHoverGuard,
+    isLoadedTime,
+    loadedTimes,
     NOW_LINE_ID,
     nowPlotLine,
     VisibleRange,
@@ -287,6 +290,14 @@ export default function TideChart() {
         return { left: -x, right: -x + widthRef.current };
     }, [currentTranslateX]);
 
+    // The time under the pointer, set by the gap guard before Highcharts
+    // handles the event; read by the tooltip formatter and mouseOver.
+    const pointerTimeRef = useRef<number | null>(null);
+    const pointerTime = useCallback(() => pointerTimeRef.current, []);
+    const times = useMemo(() => loadedTimes(data), [data]);
+    const timesRef = useRef(times);
+    timesRef.current = times;
+
     // `now` is read from a ref: the minute tick moves only the Now line
     // (below), so it never rebuilds the options and their 2-3k points.
     const options = useMemo(
@@ -301,9 +312,10 @@ export default function TideChart() {
                       dayStarts,
                       isDragging,
                       visibleRange,
+                      pointerTime,
                   })
                 : null,
-        [data, win, yRange, offsetAt, dayStarts, isDragging, visibleRange],
+        [data, win, yRange, offsetAt, dayStarts, isDragging, visibleRange, pointerTime],
     );
 
     // Move the Now line each minute, and put it back at the current time after
@@ -315,6 +327,21 @@ export default function TideChart() {
         axis.removePlotLine(NOW_LINE_ID);
         axis.addPlotLine(nowPlotLine(now));
     }, [now, options]);
+
+    // No tooltip or crosshair over unloaded days. The chart is created when
+    // it first mounts and updated in place afterwards, so install once per mount.
+    const chartShown = Boolean(tideData && yRange && options);
+    useEffect(() => {
+        const chart = chartRef.current?.chart;
+        if (!chartShown || !chart?.container) return;
+        return installGapHoverGuard(
+            chart,
+            (t) => isLoadedTime(t, timesRef.current),
+            (t) => {
+                pointerTimeRef.current = t;
+            },
+        );
+    }, [chartShown]);
 
     if (!tideData || !yRange || !options) return null;
 

@@ -2,11 +2,16 @@
 import Highcharts from 'highcharts';
 import { buildOffsetLookup } from '@/utils/dateTime';
 import { stationMidnightOf } from '@/utils/tideDays';
-import { MS_PER_HOUR } from '@/utils/chartScale';
+import { MS_PER_HOUR, msToPx } from '@/utils/chartScale';
 import {
     buildStripOptions,
     CHART_HEIGHT,
+    CROSSHAIR_ID,
     formatDayLabel,
+    installGapHoverGuard,
+    isLoadedTime,
+    LOADED_HOVER_MS,
+    loadedTimes,
     NOW_LINE_ID,
     nowPlotLine,
     plotYFor,
@@ -281,5 +286,194 @@ describe('buildStripOptions tooltip positioner', () => {
         expect(position(options, at(curveX, 1150, 2)).y).toBe(2 + 16 + 10);
         const withExtreme = optionsFor(preds, extremes, -18000, { visibleRange: () => range });
         expect(position(withExtreme, at(highAt, 1150), { plotX: 1150, plotY: 3 }).y).toBe(3 + 16 + 10);
+    });
+});
+
+describe('loaded-data hover checks', () => {
+    const MIN = 60_000;
+    const a = ts('2027-03-14T00:00:00Z');
+    // Day one loaded, day two missing, day three loaded.
+    const day1 = buildPredictions('2027-03-14T00:00:00Z', '2027-03-14T23:54:00Z', () => 0);
+    const day3 = buildPredictions('2027-03-16T00:00:00Z', '2027-03-16T23:54:00Z', () => 0);
+    const times = loadedTimes({ predictions: [...day3, ...day1], extremes: [] });
+    const lastOfDay1 = ts('2027-03-14T23:54:00Z');
+    const firstOfDay3 = ts('2027-03-16T00:00:00Z');
+
+    it('threshold is well above the 6-minute prediction spacing and at most half the null-gap span', () => {
+        expect(LOADED_HOVER_MS).toBe(30 * MIN);
+        expect(LOADED_HOVER_MS).toBeGreaterThan(6 * MIN);
+        expect(LOADED_HOVER_MS).toBeLessThanOrEqual(MS_PER_HOUR / 2);
+    });
+
+    it('loadedTimes merges predictions and extremes in time order', () => {
+        const t = loadedTimes({
+            predictions: [{ timestamp: 30, localTime: '', height: 1 }, { timestamp: 10, localTime: '', height: 1 }],
+            extremes: [{ type: 'HIGH', timestamp: 20, localTime: '', height: 2 }],
+        });
+        expect(t).toEqual([10, 20, 30]);
+        expect(loadedTimes({ predictions: null as any, extremes: null as any })).toEqual([]);
+    });
+
+    it('counts times on and between loaded points as loaded', () => {
+        expect(isLoadedTime(a, times)).toBe(true);
+        expect(isLoadedTime(a + 3 * MIN, times)).toBe(true);
+        expect(isLoadedTime(a + 12 * MS_PER_HOUR + 1, times)).toBe(true);
+    });
+
+    it('treats the middle of a missing day as a gap but keeps the edges of loaded days', () => {
+        expect(isLoadedTime(lastOfDay1 + 10 * MIN, times)).toBe(true);
+        expect(isLoadedTime(lastOfDay1 + LOADED_HOVER_MS, times)).toBe(true);
+        expect(isLoadedTime(lastOfDay1 + LOADED_HOVER_MS + 1, times)).toBe(false);
+        expect(isLoadedTime(ts('2027-03-15T12:00:00Z'), times)).toBe(false);
+        expect(isLoadedTime(firstOfDay3 - LOADED_HOVER_MS - 1, times)).toBe(false);
+        expect(isLoadedTime(firstOfDay3 - 10 * MIN, times)).toBe(true);
+    });
+
+    it('treats time before the first and after the last loaded point as a gap', () => {
+        expect(isLoadedTime(a - LOADED_HOVER_MS - 1, times)).toBe(false);
+        expect(isLoadedTime(a - 5 * MIN, times)).toBe(true);
+        const last = times[times.length - 1];
+        expect(isLoadedTime(last + 5 * MIN, times)).toBe(true);
+        expect(isLoadedTime(last + 2 * MS_PER_HOUR, times)).toBe(false);
+    });
+
+    it('treats every time as a gap when nothing is loaded', () => {
+        expect(isLoadedTime(a, [])).toBe(false);
+    });
+
+    describe('tooltip and crosshair follow the pointer time', () => {
+        const gapTime = ts('2027-03-15T12:00:00Z');
+        let pointer: number | null;
+        const build = () =>
+            buildStripOptions({
+                data: { predictions: [...day1, ...day3], extremes: [] },
+                window: { startTime: a, endTime: a + 72 * MS_PER_HOUR },
+                yRange: { min: 0, max: 10 },
+                offsetAt: () => 0,
+                now: a,
+                dayStarts: [],
+                isDragging: () => false,
+                visibleRange: () => ({ left: 0, right: 1e9 }),
+                pointerTime: () => pointer,
+            }) as any;
+
+        beforeEach(() => {
+            pointer = null;
+        });
+
+        it('formatter hides the snapped neighbor when the pointer is in a gap', () => {
+            const options = build();
+            // Highcharts snaps to the nearest point (the last of day one).
+            const snapped = { x: lastOfDay1, y: 5 };
+            pointer = lastOfDay1 + 2 * MIN;
+            expect(options.tooltip.formatter.call(snapped)).toContain('11:54 PM');
+            pointer = gapTime;
+            expect(options.tooltip.formatter.call(snapped)).toBe(false);
+            pointer = null; // no pointer seen yet: no time to check
+            expect(options.tooltip.formatter.call(snapped)).toContain('11:54 PM');
+        });
+
+        it('mouseOver in a gap draws no crosshair, removes the old one, and blocks the tooltip', () => {
+            const options = build();
+            const addPlotLine = jest.fn();
+            const removePlotLine = jest.fn();
+            const refresh = jest.fn();
+            const ctx = {
+                x: lastOfDay1,
+                series: { chart: { xAxis: [{ addPlotLine, removePlotLine }], get: jest.fn(), tooltip: { refresh } } },
+            };
+            pointer = lastOfDay1;
+            options.plotOptions.series.point.events.mouseOver.call(ctx);
+            expect(addPlotLine).toHaveBeenCalledTimes(1);
+
+            pointer = gapTime;
+            removePlotLine.mockClear();
+            const result = options.plotOptions.series.point.events.mouseOver.call(ctx);
+            expect(result).toBe(false);
+            expect(addPlotLine).toHaveBeenCalledTimes(1);
+            expect(removePlotLine).toHaveBeenCalledWith(CROSSHAIR_ID);
+            expect(refresh).not.toHaveBeenCalled();
+        });
+    });
+
+    describe('installGapHoverGuard on a real chart', () => {
+        let container: HTMLDivElement;
+        let chart: Highcharts.Chart;
+        const start = a;
+        const xFor = (t: number) => msToPx(t - start);
+        const move = (t: number, type = 'mousemove') => {
+            const target = chart.container.querySelector('svg') as SVGElement;
+            const e = new MouseEvent(type, { bubbles: true, cancelable: true });
+            Object.defineProperty(e, 'pageX', { value: xFor(t) });
+            Object.defineProperty(e, 'pageY', { value: 100 });
+            target.dispatchEvent(e);
+        };
+
+        beforeEach(() => {
+            container = document.createElement('div');
+            document.body.appendChild(container);
+            chart = Highcharts.chart(
+                container,
+                buildStripOptions({
+                    data: { predictions: [...day1, ...day3], extremes: [] },
+                    window: { startTime: start, endTime: start + 72 * MS_PER_HOUR },
+                    yRange: { min: 0, max: 10 },
+                    offsetAt: () => 0,
+                    now: start,
+                    dayStarts: [],
+                    isDragging: () => false,
+                    visibleRange: () => ({ left: 0, right: 1e9 }),
+                }),
+            );
+        });
+
+        afterEach(() => {
+            chart.destroy();
+            container.remove();
+        });
+
+        it('reports the time under the pointer and lets loaded-time events reach Highcharts', () => {
+            const onTime = jest.fn();
+            const run = jest.spyOn(chart.pointer as any, 'runPointActions');
+            const dispose = installGapHoverGuard(chart, t => isLoadedTime(t, times), onTime);
+            const t = ts('2027-03-14T12:00:00Z');
+            move(t);
+            expect(onTime).toHaveBeenCalledTimes(1);
+            expect(Math.abs(onTime.mock.calls[0][0] - t)).toBeLessThanOrEqual(MS_PER_HOUR / 15);
+            expect(run).toHaveBeenCalled();
+            dispose();
+        });
+
+        it('hides a visible tooltip and crosshair when the pointer moves into a gap, and Highcharts never sees the move', () => {
+            const onTime = jest.fn();
+            const dispose = installGapHoverGuard(chart, t => isLoadedTime(t, times), onTime);
+            const series = chart.series[0];
+            const edge = series.points.find(p => p.x === lastOfDay1)!;
+            chart.tooltip!.refresh([edge]);
+            chart.hoverPoint = edge;
+            chart.xAxis[0].addPlotLine({ id: CROSSHAIR_ID, value: lastOfDay1, color: '#666', width: 1 });
+            expect((chart.tooltip as any).isHidden).toBe(false);
+
+            const run = jest.spyOn(chart.pointer as any, 'runPointActions');
+            move(ts('2027-03-15T12:00:00Z'));
+            expect(run).not.toHaveBeenCalled();
+            expect((chart.tooltip as any).isHidden).toBe(true);
+            expect(chart.hoverPoint).toBeFalsy();
+            const lines = (chart.xAxis[0] as any).plotLinesAndBands as Array<{ id?: string }>;
+            expect(lines.some(l => l.id === CROSSHAIR_ID)).toBe(false);
+
+            // A tap in the gap is stopped as well.
+            move(ts('2027-03-15T12:00:00Z'), 'touchstart');
+            expect(run).not.toHaveBeenCalled();
+            expect(onTime).toHaveBeenCalledTimes(2);
+            dispose();
+        });
+
+        it('dispose removes the listeners', () => {
+            const onTime = jest.fn();
+            installGapHoverGuard(chart, () => false, onTime)();
+            move(ts('2027-03-15T12:00:00Z'));
+            expect(onTime).not.toHaveBeenCalled();
+        });
     });
 });

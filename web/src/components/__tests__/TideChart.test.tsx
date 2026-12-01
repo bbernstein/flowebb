@@ -330,6 +330,44 @@ describe('TideChart', () => {
         fireEvent.pointerUp(vp, { clientX: 260, buttons: 0, pointerId: 1 });
     });
 
+    it('hovering an unloaded gap shows no tooltip; loaded data still does', async () => {
+        // A minimal container, pointer, and axis for the gap guard: chart x is
+        // the time itself here.
+        const chart = mockChart as any;
+        const container = document.createElement('div');
+        chart.container = container;
+        chart.pointer.normalize = (e: MouseEvent) => ({ chartX: e.pageX });
+        chart.pointer.reset = jest.fn();
+        chart.xAxis[0].toValue = (x: number) => x;
+        const hover = (t: number) => {
+            const e = new MouseEvent('mousemove', { bubbles: true });
+            Object.defineProperty(e, 'pageX', { value: t });
+            container.dispatchEvent(e);
+        };
+        const tooltip = () => mockCapture.options.tooltip.formatter.call({ x: NOW, y: 5 });
+        try {
+            render(ui());
+            await flush();
+            hover(NOW + HOUR / 4);
+            expect(tooltip()).not.toBe(false);
+            expect(chart.pointer.reset).not.toHaveBeenCalled();
+
+            // Far past the rendered window: nothing is loaded there.
+            hover(NOW + 60 * MS_PER_DAY);
+            expect(tooltip()).toBe(false);
+            expect(chart.pointer.reset).toHaveBeenCalledWith(false, 0);
+            expect(mockChart.xAxis[0].removePlotLine).toHaveBeenCalledWith('custom-crosshair');
+
+            hover(NOW);
+            expect(tooltip()).not.toBe(false);
+        } finally {
+            delete chart.container;
+            delete chart.pointer.normalize;
+            delete chart.pointer.reset;
+            delete chart.xAxis[0].toValue;
+        }
+    });
+
     it('chart stays mounted when context tideData changes', async () => {
         const { rerender } = render(ui());
         await flush();

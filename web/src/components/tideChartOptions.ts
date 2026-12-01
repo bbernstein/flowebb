@@ -9,6 +9,16 @@ export const PLOT_MARGIN = { top: 16, right: 0, bottom: 56, left: 0 };
 
 const NEAREST_EXTREME_THRESHOLD_MS = 900_000; // 15 minutes
 const MAX_GAP_MS = MS_PER_HOUR;
+/**
+ * The pointer counts as over loaded data when a loaded point is at most this
+ * far away. Predictions are 6 minutes apart, so ordinary hovering is always
+ * well inside it, and every time on a drawn segment (points at most
+ * MAX_GAP_MS apart) is within half of MAX_GAP_MS of an endpoint. Past it
+ * (7.5 px at 15 px/hour) the pointer is off the end of the curve: in an
+ * unloaded day, a null gap, or before the first or after the last point.
+ */
+export const LOADED_HOVER_MS = MAX_GAP_MS / 2;
+export const CROSSHAIR_ID = 'custom-crosshair';
 /** Gap between the tooltip and its point. */
 const TOOLTIP_GAP = 10;
 /** Minimum gap between the tooltip and the visible viewport edge. */
@@ -59,6 +69,67 @@ export const nowPlotLine = (now: number): Highcharts.XAxisPlotLinesOptions => ({
     },
 });
 
+/** Every loaded prediction and extreme time, ascending. */
+export const loadedTimes = (data: DayData): number[] =>
+    [...(data.predictions ?? []), ...(data.extremes ?? [])]
+        .map(p => p.timestamp)
+        .sort((a, b) => a - b);
+
+/** Whether `t` is within LOADED_HOVER_MS of a time in the sorted `times`. */
+export function isLoadedTime(t: number, times: readonly number[]): boolean {
+    // Binary search for the first time >= t; the nearest is it or the one before.
+    let lo = 0;
+    let hi = times.length;
+    while (lo < hi) {
+        const mid = (lo + hi) >> 1;
+        if (times[mid] < t) lo = mid + 1;
+        else hi = mid;
+    }
+    const after = lo < times.length ? times[lo] - t : Infinity;
+    const before = lo > 0 ? t - times[lo - 1] : Infinity;
+    return Math.min(after, before) <= LOADED_HOVER_MS;
+}
+
+/** Pointer events Highcharts turns into hover tooltips. */
+const HOVER_EVENTS = ['mousemove', 'touchstart', 'touchmove'] as const;
+
+/**
+ * With a shared tooltip Highcharts snaps to the nearest point however far
+ * away it is, so hovering an unloaded gap would show a neighboring day's
+ * value. This capture-phase listener on the chart container runs before
+ * Highcharts' own handlers: it reports the time under the pointer and, in a
+ * gap, clears any hover (tooltip, marker, crosshair) and stops the event so
+ * Highcharts never snaps to a point. Returns a function that removes it.
+ *
+ * Chart x comes from pointer.normalize: TideChart clears the cached chart
+ * position whenever the strip's transform changes, so it is strip-local.
+ */
+export function installGapHoverGuard(
+    chart: Highcharts.Chart,
+    isLoaded: (t: number) => boolean,
+    onPointerTime: (t: number) => void,
+): () => void {
+    const container = chart.container;
+    const handler = (e: Event) => {
+        const axis = chart.xAxis[0];
+        const pointer = chart.pointer;
+        if (!axis || !pointer) return;
+        const { chartX } = pointer.normalize(e as PointerEvent);
+        const t = axis.toValue(chartX);
+        onPointerTime(t);
+        if (isLoaded(t)) return;
+        e.stopImmediatePropagation();
+        pointer.reset(false, 0);
+        axis.removePlotLine(CROSSHAIR_ID);
+    };
+    for (const type of HOVER_EVENTS) {
+        container.addEventListener(type, handler, { capture: true, passive: true });
+    }
+    return () => {
+        for (const type of HOVER_EVENTS) container.removeEventListener(type, handler, { capture: true });
+    };
+}
+
 export interface StripOptionsInput {
     data: DayData;
     window: RenderWindow;
@@ -74,10 +145,17 @@ export interface StripOptionsInput {
      * when a tooltip is placed (the strip moves without rebuilding options).
      */
     visibleRange: () => VisibleRange;
+    /**
+     * The time under the pointer (installGapHoverGuard reports it), or null
+     * before any pointer event. A pointer in an unloaded gap gets no tooltip
+     * or crosshair, whichever point Highcharts snapped to.
+     */
+    pointerTime?: () => number | null;
 }
 
 export function buildStripOptions(input: StripOptionsInput): Highcharts.Options {
     const { data, window, yRange, offsetAt, now, dayStarts, isDragging, visibleRange } = input;
+    const pointerTime = input.pointerTime ?? (() => null);
     const predictions = data.predictions ?? [];
     const extremes = data.extremes ?? [];
 
@@ -98,6 +176,13 @@ export function buildStripOptions(input: StripOptionsInput): Highcharts.Options 
         ...predictions.map(p => ({ x: p.timestamp, y: p.height, isExtreme: false, type: '' })),
         ...extremes.map(e => ({ x: e.timestamp, y: e.height, isExtreme: true, type: e.type })),
     ].sort((a, b) => a.x - b.x);
+
+    const times = merged.map(p => p.x);
+    /** Whether the pointer is in an unloaded gap (unknown counts as not). */
+    const pointerInGap = (): boolean => {
+        const t = pointerTime();
+        return t !== null && !isLoadedTime(t, times);
+    };
 
     const seriesData: Array<Record<string, unknown>> = [];
     merged.forEach((point, i) => {
@@ -138,7 +223,7 @@ export function buildStripOptions(input: StripOptionsInput): Highcharts.Options 
                 render: function () {
                     // Remove any existing custom crosshair
                     const axis = this.xAxis[0];
-                    axis.removePlotLine('custom-crosshair');
+                    axis.removePlotLine(CROSSHAIR_ID);
                 },
             },
         },
@@ -192,7 +277,7 @@ export function buildStripOptions(input: StripOptionsInput): Highcharts.Options 
             snap: 0,
             followTouchMove: false,
             formatter: function (this: Point) {
-                if (isDragging()) return false;
+                if (isDragging() || pointerInGap()) return false;
                 if (!this || !this.x) return '';
 
                 const nearestExtreme = findNearestExtreme(this.x);
@@ -243,6 +328,11 @@ export function buildStripOptions(input: StripOptionsInput): Highcharts.Options 
                         mouseOver: function () {
                             // No redraw mid-drag.
                             if (isDragging()) return;
+                            if (pointerInGap()) {
+                                // No crosshair, and no tooltip (false skips its refresh).
+                                this.series.chart.xAxis[0].removePlotLine(CROSSHAIR_ID);
+                                return false;
+                            }
                             const nearestExtreme = findNearestExtreme(this.x);
                             if (nearestExtreme) {
                                 const extremePoint = this.series.chart.get(
@@ -250,12 +340,12 @@ export function buildStripOptions(input: StripOptionsInput): Highcharts.Options 
                                 ) as Highcharts.Point;
                                 if (extremePoint && extremePoint !== this) {
                                     const xAxis = this.series.chart.xAxis[0];
-                                    xAxis.removePlotLine('custom-crosshair');
+                                    xAxis.removePlotLine(CROSSHAIR_ID);
                                     xAxis.addPlotLine({
                                         value: nearestExtreme.timestamp,
                                         color: '#666666',
                                         width: 1,
-                                        id: 'custom-crosshair',
+                                        id: CROSSHAIR_ID,
                                         zIndex: 5,
                                     });
                                     this.series.chart.tooltip.refresh(extremePoint);
@@ -264,12 +354,12 @@ export function buildStripOptions(input: StripOptionsInput): Highcharts.Options 
                             }
 
                             const xAxis = this.series.chart.xAxis[0];
-                            xAxis.removePlotLine('custom-crosshair');
+                            xAxis.removePlotLine(CROSSHAIR_ID);
                             xAxis.addPlotLine({
                                 value: this.x,
                                 color: '#666666',
                                 width: 1,
-                                id: 'custom-crosshair',
+                                id: CROSSHAIR_ID,
                                 zIndex: 5,
                             });
                         },
