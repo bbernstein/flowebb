@@ -79,6 +79,12 @@ export function useTideDays(stationId: string | null, rawSeed: TideData | null):
     const statusRef = useRef(new Map<string, DayStatus>());
     const errorAtRef = useRef(new Map<string, number>());
     const stationRef = useRef<string | null>(stationId);
+    /**
+     * Bumped on every station reset. A request completes only into the cache
+     * generation that issued it, so after A -> B -> A a response from the
+     * first visit to A cannot land in the second.
+     */
+    const generationRef = useRef(0);
     const mountedRef = useRef(true);
     const seedOffsetRef = useRef(0);
     const dataVersionRef = useRef(0);
@@ -90,6 +96,7 @@ export function useTideDays(stationId: string | null, rawSeed: TideData | null):
     // Reset synchronously so no render sees another station's data.
     if (stationRef.current !== stationId) {
         stationRef.current = stationId;
+        generationRef.current++;
         daysRef.current.clear();
         metaRef.current.clear();
         statusRef.current.clear();
@@ -150,6 +157,7 @@ export function useTideDays(stationId: string | null, rawSeed: TideData | null):
         (startTime: number, endTime: number) => {
             const station = stationRef.current;
             if (!station) return;
+            const generation = generationRef.current;
             const offset = offsetAt;
             const keys = dayKeysBetween(dayKeyAt(startTime, offset), dayKeyAt(endTime, offset));
             const now = Date.now();
@@ -175,14 +183,14 @@ export function useTideDays(stationId: string | null, rawSeed: TideData | null):
                     })
                     .then(
                         (res) => {
-                            if (stationRef.current !== station) return;
+                            if (generationRef.current !== generation) return;
                             const tides = res.data?.tides;
                             mergeInto(splitByDay(tides?.predictions ?? [], tides?.extremes ?? []));
                             for (const key of chunkKeys) statusRef.current.set(key, 'loaded');
                             bump();
                         },
                         () => {
-                            if (stationRef.current !== station) return;
+                            if (generationRef.current !== generation) return;
                             const failedAt = Date.now();
                             for (const key of chunkKeys) {
                                 statusRef.current.set(key, 'error');

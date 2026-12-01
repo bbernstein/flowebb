@@ -287,6 +287,54 @@ describe('useTideDays', () => {
         expect(result.current.pointsBetween(NOW, NOW + DAY).predictions).toEqual([]);
     });
 
+    it('ignores a first-visit response after switching A -> B -> A', async () => {
+        let rejectFirst: (e: unknown) => void = () => {};
+        query.mockReturnValueOnce(new Promise((_, rej) => (rejectFirst = rej)));
+        const { result, rerender } = renderHook(({ id }) => useTideDays(id, null), {
+            wrapper,
+            initialProps: { id: 'A' },
+        });
+        act(() => result.current.ensureRange(NOW, NOW));
+        rerender({ id: 'B' });
+        rerender({ id: 'A' });
+        // The second visit to A fetches the same day and succeeds.
+        act(() => result.current.ensureRange(NOW, NOW));
+        await flush();
+        const key = '2027-06-10';
+        expect(result.current.status.get(key)).toBe('loaded');
+        const before = result.current.pointsBetween(NOW - DAY, NOW + DAY);
+        expect(before.predictions.length).toBeGreaterThan(0);
+
+        // Then the first visit's request fails.
+        await act(async () => {
+            rejectFirst(new Error('stale'));
+        });
+        expect(result.current.status.get(key)).toBe('loaded');
+        expect(result.current.pointsBetween(NOW - DAY, NOW + DAY)).toEqual(before);
+    });
+
+    it('ignores a first-visit success after switching A -> B -> A', async () => {
+        let resolveFirst: (v: unknown) => void = () => {};
+        query.mockReturnValueOnce(new Promise((r) => (resolveFirst = r)));
+        query.mockReturnValueOnce(Promise.reject(new Error('down')));
+        const { result, rerender } = renderHook(({ id }) => useTideDays(id, null), {
+            wrapper,
+            initialProps: { id: 'A' },
+        });
+        act(() => result.current.ensureRange(NOW, NOW));
+        rerender({ id: 'B' });
+        rerender({ id: 'A' });
+        act(() => result.current.ensureRange(NOW, NOW));
+        await flush();
+        expect(result.current.status.get('2027-06-10')).toBe('error');
+
+        await act(async () => {
+            resolveFirst(responseFor({ startDateTime: '2027-06-10T00:00:00', endDateTime: '2027-06-11T00:00:00' }));
+        });
+        expect(result.current.status.get('2027-06-10')).toBe('error');
+        expect(result.current.pointsBetween(NOW - DAY, NOW + DAY).predictions).toEqual([]);
+    });
+
     it('does not update state after unmount', async () => {
         const spy = jest.spyOn(console, 'error').mockImplementation(() => {});
         let resolve: (v: unknown) => void = () => {};
