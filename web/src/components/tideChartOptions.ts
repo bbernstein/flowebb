@@ -1,6 +1,7 @@
 import type Highcharts from 'highcharts';
 import type { Point } from 'highcharts';
-import { MS_PER_HOUR, msToPx, RenderWindow, YRange, yTicks } from '@/utils/chartScale';
+import { MS_PER_DAY, MS_PER_HOUR, msToPx, PX_PER_HOUR, RenderWindow, YRange, yTicks } from '@/utils/chartScale';
+import { tickIntervalFor, useShortDayLabels as shortDayLabelsFor } from '@/utils/chartZoom';
 import { formatStationTime, OffsetLookup } from '@/utils/dateTime';
 import { DayData } from '@/utils/tideDays';
 
@@ -36,8 +37,8 @@ export const plotYFor = (value: number, range: YRange): number =>
     ((range.max - value) / (range.max - range.min)) *
         (CHART_HEIGHT - PLOT_MARGIN.top - PLOT_MARGIN.bottom);
 
-/** Station-local day label such as "Tue Dec 1". */
-export const formatDayLabel = (t: number, offsetAt: OffsetLookup): string => {
+/** Station-local day label such as "Tue Dec 1", or "Tue 1" when `short`. */
+export const formatDayLabel = (t: number, offsetAt: OffsetLookup, short = false): string => {
     const parts = new Intl.DateTimeFormat('en-US', {
         timeZone: 'UTC',
         weekday: 'short',
@@ -45,7 +46,7 @@ export const formatDayLabel = (t: number, offsetAt: OffsetLookup): string => {
         day: 'numeric',
     }).formatToParts(new Date(t + offsetAt(t) * 1000));
     const get = (type: string) => parts.find(p => p.type === type)?.value ?? '';
-    return `${get('weekday')} ${get('month')} ${get('day')}`;
+    return short ? `${get('weekday')} ${get('day')}` : `${get('weekday')} ${get('month')} ${get('day')}`;
 };
 
 export const NOW_LINE_ID = 'now-line';
@@ -151,11 +152,16 @@ export interface StripOptionsInput {
      * or crosshair, whichever point Highcharts snapped to.
      */
     pointerTime?: () => number | null;
+    /** Chart scale in pixels per hour; defaults to PX_PER_HOUR. */
+    pxPerHour?: number;
 }
 
 export function buildStripOptions(input: StripOptionsInput): Highcharts.Options {
     const { data, window, yRange, offsetAt, now, dayStarts, isDragging, visibleRange } = input;
     const pointerTime = input.pointerTime ?? (() => null);
+    const pxPerHour = input.pxPerHour ?? PX_PER_HOUR;
+    const tickInterval = tickIntervalFor(pxPerHour);
+    const shortDayLabels = shortDayLabelsFor(pxPerHour);
     const predictions = data.predictions ?? [];
     const extremes = data.extremes ?? [];
 
@@ -211,7 +217,7 @@ export function buildStripOptions(input: StripOptionsInput): Highcharts.Options 
     return {
         chart: {
             type: 'spline',
-            width: msToPx(window.endTime - window.startTime),
+            width: msToPx(window.endTime - window.startTime, pxPerHour),
             height: CHART_HEIGHT,
             margin: [PLOT_MARGIN.top, PLOT_MARGIN.right, PLOT_MARGIN.bottom, PLOT_MARGIN.left],
             animation: false,
@@ -232,9 +238,10 @@ export function buildStripOptions(input: StripOptionsInput): Highcharts.Options 
             type: 'datetime',
             min: window.startTime,
             max: window.endTime,
-            tickInterval: 6 * MS_PER_HOUR,
+            tickInterval: tickInterval ?? MS_PER_DAY,
             crosshair: false,
             labels: {
+                enabled: tickInterval !== null,
                 formatter: function () {
                     const v = toNumber(this.value);
                     return formatStationTime(v, offsetAt(v));
@@ -250,7 +257,7 @@ export function buildStripOptions(input: StripOptionsInput): Highcharts.Options 
                     value: t,
                     zIndex: 2,
                     label: {
-                        text: formatDayLabel(t, offsetAt),
+                        text: formatDayLabel(t, offsetAt, shortDayLabels),
                         style: { color: '#757575', fontSize: '12px' },
                         verticalAlign: 'bottom' as const,
                         y: -4,
