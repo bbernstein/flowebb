@@ -5,8 +5,10 @@ import { tickIntervalFor, shortDayLabels } from '@/utils/chartZoom';
 import { formatStationTime, OffsetLookup } from '@/utils/dateTime';
 import { DayData } from '@/utils/tideDays';
 
-export const CHART_HEIGHT = 300;
-export const PLOT_MARGIN = { top: 16, right: 0, bottom: 56, left: 0 };
+/** Height of the moon band above the plot (phases, distance and apsides). */
+export const MOON_ROW_HEIGHT = 44;
+export const CHART_HEIGHT = 344;
+export const PLOT_MARGIN = { top: 16 + MOON_ROW_HEIGHT, right: 0, bottom: 56, left: 0 };
 
 const NEAREST_EXTREME_THRESHOLD_MS = 900_000; // 15 minutes
 const MAX_GAP_MS = MS_PER_HOUR;
@@ -322,10 +324,11 @@ export function buildStripOptions(input: StripOptionsInput): Highcharts.Options 
                     left + TOOLTIP_EDGE_PAD,
                     Math.min(centered, right - labelWidth - TOOLTIP_EDGE_PAD),
                 );
-                // Above the point, or below it when above would leave the chart.
+                // Above the point, or below it when above would cross the plot
+                // top (into the moon row).
                 const pointY = anchorY + this.chart.plotTop;
                 const above = pointY - labelHeight - TOOLTIP_GAP;
-                return { x, y: above < 0 ? pointY + TOOLTIP_GAP : above };
+                return { x, y: above < this.chart.plotTop ? pointY + TOOLTIP_GAP : above };
             },
         },
         plotOptions: {

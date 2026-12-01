@@ -207,8 +207,8 @@ describe('buildStripOptions structure', () => {
     });
 
     it('plotYFor maps max to the plot top and min to the plot bottom', () => {
-        expect(plotYFor(10, { min: 0, max: 10 })).toBe(16);
-        expect(plotYFor(0, { min: 0, max: 10 })).toBe(244);
+        expect(plotYFor(10, { min: 0, max: 10 })).toBe(60);
+        expect(plotYFor(0, { min: 0, max: 10 })).toBe(288);
     });
 
     it('no tooltip or crosshair while dragging', () => {
@@ -286,6 +286,21 @@ describe('buildStripOptions tooltip positioner', () => {
         expect(position(options, at(curveX, 1150, 2)).y).toBe(2 + 16 + 10);
         const withExtreme = optionsFor(preds, extremes, -18000, { visibleRange: () => range });
         expect(position(withExtreme, at(highAt, 1150), { plotX: 1150, plotY: 3 }).y).toBe(3 + 16 + 10);
+    });
+
+    it('positioner flips below when above would cross the plot top', () => {
+        const options = optionsFor(preds, [], -18000, { visibleRange: () => range });
+        const pos = (plotY: number) =>
+            options.tooltip.positioner.call(
+                { chart: { plotLeft: 0, plotTop: 60, get: () => undefined } },
+                W,
+                H,
+                at(curveX, 1150, plotY),
+            );
+        // Above: 20 + 60 - 40 - 10 = 30, which is under the plot top (60), so flip below.
+        expect(pos(20).y).toBe(20 + 60 + 10);
+        // Above: 120 + 60 - 40 - 10 = 130, which fits, so stay above.
+        expect(pos(120).y).toBe(120 + 60 - 40 - 10);
     });
 });
 
