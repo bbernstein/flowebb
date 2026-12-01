@@ -154,6 +154,11 @@ export function buildStripOptions(input: StripOptionsInput): Highcharts.Options 
             min: yRange.min,
             max: yRange.max,
             tickPositions: yTicks(yRange),
+            // Keep the exact range; by default Highcharts snaps the extremes to
+            // the first and last tick, which would clip the curve and misalign
+            // the overlay labels.
+            startOnTick: false,
+            endOnTick: false,
             labels: { enabled: false },
             title: { text: undefined },
             gridLineWidth: 1,
@@ -249,6 +254,7 @@ export function buildStripOptions(input: StripOptionsInput): Highcharts.Options 
                 data: seriesData,
             },
         ],
+        legend: { enabled: false },
         credits: { enabled: false },
         accessibility: {
             enabled: false,

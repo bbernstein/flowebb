@@ -1,4 +1,5 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
+import Highcharts from 'highcharts';
 import { buildOffsetLookup } from '@/utils/dateTime';
 import { stationMidnightOf } from '@/utils/tideDays';
 import { MS_PER_HOUR } from '@/utils/chartScale';
@@ -133,6 +134,36 @@ describe('buildStripOptions structure', () => {
         expect(options.yAxis.tickPositions).toEqual([0, 2, 4, 6, 8, 10]);
         expect(options.yAxis.labels.enabled).toBe(false);
         expect(options.yAxis.title.text).toBeUndefined();
+    });
+
+    it('y-axis keeps the exact range when its ends are not on a tick', () => {
+        // yTicks gives 0, 5, 10 here; the axis must still span -3..14 so the
+        // overlay labels (placed by plotYFor) sit on the gridlines.
+        const yRange = { min: -3, max: 14 };
+        const options = optionsFor(preds, [], -18000, { yRange });
+        // `+ 0` folds yTicks' -0 into 0.
+        expect(options.yAxis.tickPositions.map((v: number) => v + 0)).toEqual([0, 5, 10]);
+        expect(options.yAxis.startOnTick).toBe(false);
+        expect(options.yAxis.endOnTick).toBe(false);
+
+        const container = document.createElement('div');
+        document.body.appendChild(container);
+        const chart = Highcharts.chart(container, options);
+        try {
+            const axis = chart.yAxis[0];
+            expect(axis.min).toBe(-3);
+            expect(axis.max).toBe(14);
+            for (const v of [0, 5, 10]) {
+                expect(chart.plotTop + axis.toPixels(v, true)).toBeCloseTo(plotYFor(v, yRange));
+            }
+        } finally {
+            chart.destroy();
+            container.remove();
+        }
+    });
+
+    it('has no legend', () => {
+        expect(optionsFor(preds, [], -18000).legend.enabled).toBe(false);
     });
 
     it('adds a labeled plot line per day start and a Now line', () => {
