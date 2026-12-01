@@ -509,8 +509,13 @@ describe('useChartPan', () => {
         });
 
         it('prevents two-finger touchmove but not one-finger touchmove', () => {
+            const addSpy = jest.spyOn(EventTarget.prototype, 'addEventListener');
             render(<Harness resetKey="a" cb={makeCallbacks()} />);
             const el = sizedViewport();
+            const touchMoveAdds = addSpy.mock.calls.filter(
+                (call, i) => call[0] === 'touchmove' && addSpy.mock.contexts[i] === el,
+            );
+            expect(touchMoveAdds).toEqual([['touchmove', expect.any(Function), { passive: false }]]);
             const touchMoveWith = (count: number): boolean => {
                 const e = Object.assign(new Event('touchmove', { cancelable: true }), {
                     touches: { length: count },
@@ -551,6 +556,76 @@ describe('useChartPan', () => {
             expect(s.zoomUpdate).not.toHaveBeenCalled();
             expect(s.zoomEnd).not.toHaveBeenCalled();
             for (const e of events) expect(e.defaultPrevented).toBe(true);
+        });
+
+        it('a touch pinch takes over from a WebKit gesture that started first (iOS order)', () => {
+            render(<Harness resetKey="a" cb={makeCallbacks()} />);
+            const el = sizedViewport();
+            const s = spies(latest!.controller);
+            // With no touches known yet, gesturestart cannot tell it is iOS.
+            const start = gesture(el, 'gesturestart', 1, 160);
+            touchDown(el, 1, 110, true);
+            touchDown(el, 2, 210, false);
+            expect(s.zoomStart).toHaveBeenLastCalledWith(150); // the pinch's start
+            s.zoomStart.mockClear();
+
+            const change = gesture(el, 'gesturechange', 3, 160);
+            touchMove(el, 2, 310, false);
+            expect(s.zoomUpdate).toHaveBeenCalledTimes(1);
+            expect(s.zoomUpdate).toHaveBeenCalledWith(2, 200); // the pinch's update only
+
+            const end = gesture(el, 'gestureend', 3, 160);
+            expect(s.zoomEnd).not.toHaveBeenCalled();
+            expect(latest!.controller.isZooming()).toBe(true);
+            for (const e of [start, change, end]) expect(e.defaultPrevented).toBe(true);
+
+            touchUp(el, 2, 310, false);
+            expect(s.zoomEnd).toHaveBeenCalledTimes(1);
+            expect(s.zoomStart).not.toHaveBeenCalled();
+            touchUp(el, 1, 110, true);
+
+            // A later trackpad gesture (no touches) still zooms.
+            gesture(el, 'gesturestart', 1, 160);
+            gesture(el, 'gesturechange', 0.5, 160);
+            gesture(el, 'gestureend', 0.5, 160);
+            expect(s.zoomStart).toHaveBeenCalledWith(150);
+            expect(s.zoomUpdate).toHaveBeenLastCalledWith(0.5, 150);
+            expect(s.zoomEnd).toHaveBeenCalledTimes(2);
+        });
+
+        it('a new primary touch clears stale touch state, ending the pinch', () => {
+            render(<Harness resetKey="a" cb={makeCallbacks()} />);
+            const el = sizedViewport();
+            const controller = latest!.controller;
+            const s = spies(controller);
+            const pointerDown = jest.spyOn(controller, 'pointerDown');
+            touchDown(el, 1, 110, true);
+            touchDown(el, 2, 210, false);
+            expect(controller.isZooming()).toBe(true);
+
+            // Touches 1 and 2 lifted unseen; touch 3 starts a new contact set.
+            touchDown(el, 3, 100, true);
+            expect(s.zoomEnd).toHaveBeenCalledTimes(1);
+            expect(controller.isZooming()).toBe(false);
+            expect(pointerDown).toHaveBeenLastCalledWith(100);
+            touchMove(el, 3, 130, true);
+            expect(controller.isDragging()).toBe(true);
+            touchUp(el, 3, 130, true);
+            expect(s.pointerUp).toHaveBeenCalledWith(130);
+        });
+
+        it('reads the viewport rect once per pinch, not on each pinch move', () => {
+            render(<Harness resetKey="a" cb={makeCallbacks()} />);
+            const el = sizedViewport();
+            const s = spies(latest!.controller);
+            touchDown(el, 1, 110, true);
+            touchDown(el, 2, 210, false);
+            const rect = el.getBoundingClientRect as jest.Mock;
+            rect.mockClear();
+            touchMove(el, 2, 310, false);
+            touchMove(el, 1, 60, true);
+            expect(rect).not.toHaveBeenCalled();
+            expect(s.zoomUpdate).toHaveBeenLastCalledWith(2.5, 175);
         });
 
         it('passes onZoomStart through to the callbacks', () => {

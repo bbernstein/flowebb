@@ -25,7 +25,8 @@ function attach(el: HTMLElement, controller: PanController): () => void {
     let captured = false;
     /** Active touch pointers in client coordinates (at most two are tracked). */
     const touches = new Map<number, { x: number; y: number }>();
-    let pinch: { a: number; b: number; startDist: number } | null = null;
+    /** An active pinch; `left` is the viewport's client left, read once at its start. */
+    let pinch: { a: number; b: number; startDist: number; left: number } | null = null;
     /** The finger left down after a pinch: ignored until it lifts. */
     let lockedPointer: number | null = null;
     /** A WebKit gesture (desktop Safari trackpad pinch) is driving the zoom. */
@@ -37,7 +38,7 @@ function attach(el: HTMLElement, controller: PanController): () => void {
         const a = touches.get(pinch.a);
         const b = touches.get(pinch.b);
         if (!a || !b) return null;
-        return { dist: Math.hypot(b.x - a.x, b.y - a.y), midX: relX((a.x + b.x) / 2) };
+        return { dist: Math.hypot(b.x - a.x, b.y - a.y), midX: (a.x + b.x) / 2 - pinch.left };
     };
     const releaseCapture = (pointerId: number): void => {
         try {
@@ -100,9 +101,12 @@ function attach(el: HTMLElement, controller: PanController): () => void {
         // End single-pointer tracking without a pointerUp: no tap, no glide.
         if (active !== null) release(active);
         lockedPointer = null;
+        // The pinch takes over from any WebKit gesture (iOS fires both).
+        gesturing = false;
         touches.set(e.pointerId, { x: e.clientX, y: e.clientY });
-        pinch = { a: firstId, b: e.pointerId, startDist: dist };
-        controller.zoomStart(relX((first.x + e.clientX) / 2));
+        const left = el.getBoundingClientRect().left;
+        pinch = { a: firstId, b: e.pointerId, startDist: dist, left };
+        controller.zoomStart((first.x + e.clientX) / 2 - left);
         for (const id of [firstId, e.pointerId]) {
             try {
                 el.setPointerCapture(id);
@@ -205,14 +209,16 @@ function attach(el: HTMLElement, controller: PanController): () => void {
     };
     const onGestureChange = (e: Event): void => {
         e.preventDefault();
-        if (!gesturing) return;
+        if (!gesturing || touches.size > 0) return;
         const g = e as GestureLike;
         controller.zoomUpdate(g.scale, relX(g.clientX));
     };
     const onGestureEnd = (e: Event): void => {
         e.preventDefault();
-        if (!gesturing) return;
+        const wasGesturing = gesturing;
         gesturing = false;
+        // With touches down, the touch path owns the zoom: do not end it here.
+        if (!wasGesturing || touches.size > 0) return;
         controller.zoomEnd();
     };
     // Two-finger touch moves must not pan or zoom the page.
