@@ -1081,4 +1081,146 @@ describe('TideChart', () => {
         const { container } = render(ui());
         expect(container.innerHTML).toBe('');
     });
+
+    describe('date jump', () => {
+        const dateButton = () => screen.getByRole('button', { name: 'Jump to date' });
+        const dateInput = () => screen.getByTestId('tide-date-input') as HTMLInputElement;
+        const nowButton = () => screen.queryByRole('button', { name: 'Now' });
+        const proto = HTMLInputElement.prototype as unknown as { showPicker?: unknown };
+        const hadShowPicker = Object.prototype.hasOwnProperty.call(proto, 'showPicker');
+        const originalShowPicker = proto.showPicker;
+        const settle = (ms = 600) =>
+            act(() => {
+                jest.advanceTimersByTime(ms);
+            });
+
+        afterEach(() => {
+            if (hadShowPicker) proto.showPicker = originalShowPicker;
+            else delete proto.showPicker;
+        });
+
+        it('shows the Jump to date button even when centered on now', async () => {
+            render(ui());
+            await flush();
+            expect(dateButton()).toBeInTheDocument();
+            expect(nowButton()).toBeNull();
+        });
+
+        it('opening the picker presets the centered day and the +-365-day range, then calls showPicker', async () => {
+            const showPicker = jest.fn();
+            proto.showPicker = showPicker;
+            render(ui());
+            await flush();
+            fireEvent.click(dateButton());
+            expect(dateInput().value).toBe('2027-06-10');
+            expect(dateInput().min).toBe('2026-06-10');
+            expect(dateInput().max).toBe('2028-06-09');
+            expect(showPicker).toHaveBeenCalledTimes(1);
+        });
+
+        it('falls back to focus and click when showPicker is missing', async () => {
+            delete proto.showPicker;
+            const click = jest.spyOn(HTMLInputElement.prototype, 'click').mockImplementation(() => {});
+            render(ui());
+            await flush();
+            fireEvent.click(dateButton());
+            expect(document.activeElement).toBe(dateInput());
+            expect(click).toHaveBeenCalledTimes(1);
+        });
+
+        it('falls back to focus and click when showPicker throws', async () => {
+            proto.showPicker = () => {
+                throw new Error('NotAllowedError');
+            };
+            const click = jest.spyOn(HTMLInputElement.prototype, 'click').mockImplementation(() => {});
+            render(ui());
+            await flush();
+            expect(() => fireEvent.click(dateButton())).not.toThrow();
+            expect(document.activeElement).toBe(dateInput());
+            expect(click).toHaveBeenCalledTimes(1);
+        });
+
+        it('picking a date animates to local noon of that day and loads it', async () => {
+            proto.showPicker = jest.fn();
+            render(ui());
+            await flush();
+            fireEvent.click(dateButton());
+            query.mockClear();
+            fireEvent.change(dateInput(), { target: { value: '2027-07-04' } });
+            const covers = (v: Vars) =>
+                v.startDateTime <= '2027-07-04T12' && '2027-07-04T12' < v.endDateTime;
+            const covered = () =>
+                query.mock.calls.some((c) => covers((c[0] as { variables: Vars }).variables));
+            if (!covered()) await flush();
+            expect(covered()).toBe(true);
+            settle();
+            await flush();
+            expect(transformX()).toBeCloseTo(
+                stripTranslateX(mockCapture.options.xAxis.min, ts('2027-07-04T12:00:00Z'), 300),
+            );
+            expect(nowButton()).toBeInTheDocument();
+        });
+
+        it('keeps the calendar button last so Now appears to its left', async () => {
+            proto.showPicker = jest.fn();
+            render(ui());
+            await flush();
+            fireEvent.click(dateButton());
+            fireEvent.change(dateInput(), { target: { value: '2027-07-04' } });
+            settle();
+            await flush();
+            const now = nowButton() as HTMLElement;
+            expect(now).toBeInTheDocument();
+            expect(now.compareDocumentPosition(dateButton()) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+            const row = now.parentElement as HTMLElement;
+            expect(row.lastElementChild).toContainElement(dateButton());
+            expect(dateInput()).toHaveAttribute('aria-label', 'Date to jump to');
+            expect(dateInput()).not.toHaveAttribute('aria-hidden');
+            expect(dateInput().style.fontSize).toBe('16px');
+        });
+
+        it('ignores partial, empty, and out-of-range values', async () => {
+            proto.showPicker = jest.fn();
+            render(ui());
+            await flush();
+            fireEvent.click(dateButton());
+            const x0 = transformX();
+            for (const value of ['', '0002-06-10', '2029-01-01']) {
+                fireEvent.change(dateInput(), { target: { value } });
+                settle();
+                expect(transformX()).toBeCloseTo(x0);
+                expect(nowButton()).toBeNull();
+            }
+        });
+
+        it('validates the range at change time, even without a prior open', async () => {
+            render(ui());
+            await flush();
+            const x0 = transformX();
+            fireEvent.change(dateInput(), { target: { value: '2029-01-01' } });
+            settle();
+            expect(transformX()).toBeCloseTo(x0);
+            fireEvent.change(dateInput(), { target: { value: '2027-07-04' } });
+            settle();
+            await flush();
+            expect(transformX()).not.toBeCloseTo(x0);
+        });
+
+        it('Now returns from a jumped date and resumes following', async () => {
+            proto.showPicker = jest.fn();
+            render(ui());
+            await flush();
+            const x0 = transformX();
+            fireEvent.click(dateButton());
+            fireEvent.change(dateInput(), { target: { value: '2027-07-04' } });
+            settle();
+            await flush();
+            expect(nowButton()).toBeInTheDocument();
+            fireEvent.click(nowButton() as HTMLElement);
+            settle();
+            await flush();
+            expect(transformX()).toBeCloseTo(x0);
+            expect(nowButton()).toBeNull();
+        });
+    });
 });

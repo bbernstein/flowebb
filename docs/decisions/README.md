@@ -49,6 +49,7 @@ Each record is listed once, under the platform it mainly constrains. Its
 - [0040: The web chart labels each time with the offset implied by its own localTime](0040-web-chart-offset-from-local-time.md). Accepted.
 - [0042: The tide chart is a draggable, fixed-scale strip with a per-day client cache](0042-draggable-fixed-scale-tide-chart.md). Accepted (amended by 0043).
 - [0043: The tide chart is zoomable between 15 px/hour and a week per screen](0043-zoomable-tide-chart.md). Accepted.
+- [0044: The tide chart jumps to a date with the browser's native date input](0044-chart-date-jump-native-input.md). Accepted.
 
 ### WWW
 

@@ -566,6 +566,39 @@ describe('PanController', () => {
             c.recenter();
             expect(c.scale).toBe(s);
         });
+
+        it('a zoom key during a jump finishes the jump on its target, then zooms', () => {
+            const { c, clock } = setup();
+            const target = NOW + 3 * MS_PER_DAY;
+            c.jumpTo(target);
+            clock.flushFrames(16);
+            expect(c.center).not.toBe(target);
+            c.key('+');
+            expect(c.center).toBe(target);
+            expect(c.following).toBe(false);
+            clock.flushFrames(RECENTER_ANIM_MS);
+            expect(c.center).toBe(target);
+        });
+
+        it('jump threshold and distance scale with zoom, and jumpTo keeps the scale', () => {
+            const { c, cb, clock } = setup();
+            c.key('-'); // 1.5x more time per px: threshold 36 h, jump distance 9 h
+            clock.flushFrames(KEY_ANIM_MS + 16);
+            const s = c.scale;
+            cb.onMove.mockClear();
+            const target = NOW + 20 * MS_PER_DAY;
+            c.jumpTo(target);
+            expect(cb.onMove.mock.calls[0][0]).toBe(target - 9 * MS_PER_HOUR);
+            clock.flushFrames(RECENTER_ANIM_MS + 16);
+            expect(c.scale).toBe(s);
+
+            const near = setup();
+            near.c.key('-');
+            near.clock.flushFrames(KEY_ANIM_MS + 16);
+            near.cb.onMove.mockClear();
+            near.c.jumpTo(NOW + 30 * MS_PER_HOUR);
+            expect(near.cb.onMove).not.toHaveBeenCalled();
+        });
     });
 
     it('ArrowRight animates +3 h; Home recenters and restores following', () => {
@@ -626,6 +659,57 @@ describe('PanController', () => {
         const first = near.cb.onMove.mock.calls[0][0];
         expect(first).toBeGreaterThan(NOW - 5 * MS_PER_HOUR);
         expect(first).toBeLessThan(NOW);
+    });
+
+    it('jumpTo a far date jumps to 6 h before it, animates there, settles once, and stops following', () => {
+        const { c, cb, clock } = setup();
+        const target = NOW + 20 * MS_PER_DAY;
+        c.jumpTo(target);
+        expect(c.following).toBe(false);
+        expect(cb.onMove.mock.calls[0][0]).toBe(target - 6 * MS_PER_HOUR);
+        clock.flushFrames(RECENTER_ANIM_MS + 16);
+        expect(c.center).toBe(target);
+        expect(cb.onSettle).toHaveBeenCalledTimes(1);
+        expect(cb.onSettle).toHaveBeenCalledWith(target);
+    });
+
+    it('jumpTo into the past jumps to 6 h after the target first', () => {
+        const { c, cb } = setup();
+        c.jumpTo(NOW - 20 * MS_PER_DAY);
+        expect(cb.onMove.mock.calls[0][0]).toBe(NOW - 20 * MS_PER_DAY + 6 * MS_PER_HOUR);
+    });
+
+    it('jumpTo a near time animates without a jump', () => {
+        const { c, cb, clock } = setup();
+        c.jumpTo(NOW + 5 * MS_PER_HOUR);
+        expect(cb.onMove).not.toHaveBeenCalled();
+        clock.flushFrames(16);
+        expect(cb.onMove.mock.calls[0][0]).toBeGreaterThan(NOW);
+        expect(cb.onMove.mock.calls[0][0]).toBeLessThan(NOW + 5 * MS_PER_HOUR);
+    });
+
+    it('jumpTo clamps to the pan limit', () => {
+        const { c, clock } = setup();
+        c.jumpTo(NOW + 400 * MS_PER_DAY);
+        clock.flushFrames(RECENTER_ANIM_MS + 16);
+        expect(c.center).toBe(NOW + PAN_LIMIT_MS);
+    });
+
+    it('jumpTo stops a glide', () => {
+        const { c, clock } = setup();
+        flick(c, clock);
+        c.jumpTo(NOW + 3 * MS_PER_DAY);
+        expect(c.isGliding()).toBe(false);
+        clock.flushFrames(RECENTER_ANIM_MS + 32);
+        expect(c.center).toBe(NOW + 3 * MS_PER_DAY);
+    });
+
+    it('the clock tick does not pull a jumped view back to now', () => {
+        const { c, clock } = setup();
+        c.jumpTo(NOW + 3 * MS_PER_DAY);
+        clock.flushFrames(RECENTER_ANIM_MS + 16);
+        c.followTo(NOW + 60_000);
+        expect(c.center).toBe(NOW + 3 * MS_PER_DAY);
     });
 
     it('recenter stops a glide and restores following', () => {

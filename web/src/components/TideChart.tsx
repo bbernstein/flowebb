@@ -3,7 +3,8 @@
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import Highcharts from 'highcharts';
 import HighchartsReact from 'highcharts-react-official';
-import { Box, Button } from '@mui/material';
+import { Box, Button, IconButton } from '@mui/material';
+import CalendarMonthIcon from '@mui/icons-material/CalendarMonth';
 import MyLocationIcon from '@mui/icons-material/MyLocation';
 import { useTideContext } from '@/context/TideContext';
 import { useTideDays } from '@/hooks/useTideDays';
@@ -25,6 +26,7 @@ import {
     MS_PER_DAY,
     msToPx,
     needsRewindow,
+    PAN_LIMIT_MS,
     PX_PER_HOUR,
     pxToMs,
     RenderWindow,
@@ -38,6 +40,7 @@ import {
     dayKeyAt,
     dayKeysBetween,
     stationMidnightOf,
+    stationNoonOf,
 } from '@/utils/tideDays';
 import type { PanCallbacks, PanController } from '@/utils/panController';
 
@@ -52,6 +55,14 @@ const UPDATE_ARGS: [boolean, boolean, boolean] = [true, true, false];
 const LOAD_ERROR_TEXT = "Couldn't load tides";
 const VIEWPORT_LABEL =
     'Tide chart. Drag or use arrow keys to move through time; pinch, ctrl+scroll, or plus and minus keys zoom; Home returns to now.';
+
+const DATE_KEY = /^\d{4}-\d{2}-\d{2}$/;
+
+/** The station-local day keys at now -/+ the pan limit: the pickable date range. */
+const pickableRange = (t: number, offsetAt: (time: number) => number): { min: string; max: string } => ({
+    min: dayKeyAt(t - PAN_LIMIT_MS, offsetAt),
+    max: dayKeyAt(t + PAN_LIMIT_MS, offsetAt),
+});
 
 /** True when now is far enough from the center, on screen, to offer the Now button. */
 const nowIsFar = (center: number, now: number, pxPerHour: number): boolean =>
@@ -80,7 +91,9 @@ interface WindowDay {
  * move it without a chart redraw. A zoom gesture (pinch, ctrl/meta wheel,
  * +/- keys) stretches the strip with a CSS scaleX and redraws once, at the
  * new scale, when it settles. Days load in the background as the view nears
- * them; data that arrives mid-zoom is held for that one redraw.
+ * them; data that arrives mid-zoom is held for that one redraw. A calendar
+ * button opens the browser's native date picker and animates to local noon
+ * of the chosen day.
  */
 export default function TideChart() {
     const { tideData } = useTideContext();
@@ -224,6 +237,35 @@ export default function TideChart() {
         },
         [offsetAt],
     );
+
+    const dateInputRef = useRef<HTMLInputElement | null>(null);
+
+    const openDatePicker = () => {
+        const input = dateInputRef.current;
+        const controller = controllerRef.current;
+        if (!input || !controller) return;
+        const { min, max } = pickableRange(Date.now(), offsetAt);
+        input.min = min;
+        input.max = max;
+        input.value = dayKeyAt(controller.center, offsetAt);
+        try {
+            input.showPicker();
+        } catch {
+            input.focus();
+            input.click();
+        }
+    };
+
+    const onDatePicked = (event: React.ChangeEvent<HTMLInputElement>) => {
+        const value = event.target.value;
+        if (!DATE_KEY.test(value)) return;
+        const { min, max } = pickableRange(Date.now(), offsetAt);
+        if (value < min || value > max) return;
+        const target = stationNoonOf(value, offsetAt);
+        hideHover();
+        prefetchAround(target);
+        controllerRef.current?.jumpTo(target);
+    };
 
     const setCursor = (cursor: string) => {
         if (viewportRef.current) viewportRef.current.style.cursor = cursor;
@@ -532,7 +574,7 @@ export default function TideChart() {
                 </Box>
                 <YAxisOverlay range={yRange} />
             </Box>
-            <Box display="flex" justifyContent="flex-end" minHeight={30} mt={0.5}>
+            <Box display="flex" justifyContent="flex-end" alignItems="center" minHeight={30} mt={0.5}>
                 {showNow && (
                     <Button
                         size="small"
@@ -542,6 +584,31 @@ export default function TideChart() {
                         Now
                     </Button>
                 )}
+                <Box sx={{ position: 'relative', display: 'inline-flex' }}>
+                    <IconButton size="small" aria-label="Jump to date" onClick={openDatePicker}>
+                        <CalendarMonthIcon />
+                    </IconButton>
+                    {/* Rendered, not display:none: showPicker needs a rendered input. */}
+                    <input
+                        ref={dateInputRef}
+                        type="date"
+                        data-testid="tide-date-input"
+                        tabIndex={-1}
+                        aria-label="Date to jump to"
+                        onChange={onDatePicked}
+                        style={{
+                            position: 'absolute',
+                            left: 0,
+                            bottom: 0,
+                            opacity: 0,
+                            width: 1,
+                            height: 1,
+                            pointerEvents: 'none',
+                            // 16px: iOS Safari zooms the page when focusing an input under 16px.
+                            fontSize: 16,
+                        }}
+                    />
+                </Box>
             </Box>
         </Box>
     );

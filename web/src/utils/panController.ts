@@ -59,7 +59,7 @@ const easeOutCubic = (p: number): number => 1 - (1 - p) ** 3;
 
 /**
  * DOM-free movement model for the tide chart: drag, momentum glide with
- * accelerating flicks, horizontal wheel, arrow and Home keys, recenter on now,
+ * accelerating flicks, horizontal wheel, arrow and Home keys, recenter on now, jump to a date,
  * following now, and zoom (pinch, ctrl/meta wheel, +/- keys). A finger moving
  * right moves the center back in time. Pixel distances convert to time at the
  * live scale (px/hour).
@@ -286,16 +286,28 @@ export class PanController {
 
     /** Animates back to now (jumping close first when far away) and resumes following. */
     recenter(): void {
-        const now = this.clock.wallNow();
+        this.moveTo(this.clock.wallNow(), true);
+    }
+
+    /**
+     * Animates to a time (clamped to the pan limit), jumping close first when
+     * far away, and stops following now.
+     */
+    jumpTo(time: number): void {
+        this.moveTo(this.clamp(time), false);
+    }
+
+    /** Shared by recenter and jumpTo: stop motion, jump close when far, animate to target. */
+    private moveTo(target: number, follow: boolean): void {
         this.stopMotion();
         this.resetPointer();
-        const offset = this._center - now;
+        const offset = this._center - target;
         const ratio = this.zoomOutRatio();
         if (Math.abs(offset) > RECENTER_JUMP_THRESHOLD_MS * ratio) {
-            this.setCenter(now + Math.sign(offset) * RECENTER_JUMP_TO_MS * ratio);
+            this.setCenter(target + Math.sign(offset) * RECENTER_JUMP_TO_MS * ratio);
         }
-        this.setFollowing(true);
-        this.animate(now, RECENTER_ANIM_MS, false);
+        this.setFollowing(follow);
+        this.animate(target, RECENTER_ANIM_MS, false);
     }
 
     /** Keeps the center on `now` while following and idle. */
