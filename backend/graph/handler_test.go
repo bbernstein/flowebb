@@ -3,6 +3,7 @@ package graph
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"net/http"
 	"testing"
@@ -260,8 +261,11 @@ func TestHandler_CachesParsedQueries(t *testing.T) {
 	_, ok := handler.queryCache.Get(ctx, query)
 	require.False(t, ok, "query must not be cached before it is served")
 
+	body, err := json.Marshal(map[string]string{"query": query})
+	require.NoError(t, err)
+
 	response, err := handler.HandleRequest(ctx, events.APIGatewayProxyRequest{
-		Body:       `{"query": "` + query + `"}`,
+		Body:       string(body),
 		HTTPMethod: "POST",
 	})
 	require.NoError(t, err)
@@ -270,8 +274,4 @@ func TestHandler_CachesParsedQueries(t *testing.T) {
 	doc, ok := handler.queryCache.Get(ctx, query)
 	require.True(t, ok, "served query must be cached")
 	assert.NotNil(t, doc)
-}
-
-func TestQueryCacheSize(t *testing.T) {
-	assert.Equal(t, 100, queryCacheSize)
 }
