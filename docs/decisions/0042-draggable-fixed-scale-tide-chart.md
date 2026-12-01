@@ -2,6 +2,8 @@
 
 **Status:** Accepted
 
+**Amended by:** [0043](0043-zoomable-tide-chart.md)
+
 **Date:** 2026-11-30
 
 **Amends:** [0023](0023-tide-chart-live-now-marker.md) (the six-hour refresh)

@@ -2,7 +2,8 @@ import React from 'react';
 import { act, fireEvent, render, screen } from '@testing-library/react';
 import { ApolloClient, ApolloProvider } from '@apollo/client';
 import TideChart from '../TideChart';
-import { MS_PER_DAY, msToPx, stripTranslateX } from '@/utils/chartScale';
+import { MS_PER_DAY, msToPx, pxToMs, stripTranslateX } from '@/utils/chartScale';
+import { WHEEL_SETTLE_MS } from '@/utils/panController';
 import { TideData } from '@/context/TideContext';
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
@@ -208,7 +209,7 @@ describe('TideChart', () => {
         expect(vp).toBe(screen.getByTestId('tide-viewport'));
         expect(vp.getAttribute('tabindex')).toBe('0');
         expect(vp.getAttribute('aria-label')).toBe(
-            'Tide chart. Drag or use arrow keys to move through time; Home returns to now.',
+            'Tide chart. Drag or use arrow keys to move through time; pinch, ctrl+scroll, or plus and minus keys zoom; Home returns to now.',
         );
     });
 
@@ -561,7 +562,7 @@ describe('TideChart', () => {
         await flush();
     });
 
-    it('lets the page scroll vertically and pinch-zoom over the chart', async () => {
+    it('lets the page scroll vertically; the chart takes pinch', async () => {
         render(ui());
         await flush();
         // jsdom's CSSStyleDeclaration drops touch-action, so read the emotion rule.
@@ -570,7 +571,9 @@ describe('TideChart', () => {
             .flatMap((sheet) => Array.from(sheet.cssRules))
             .filter((r): r is CSSStyleRule => 'selectorText' in r)
             .filter((r) => Array.from(vp.classList).some((cls) => r.selectorText === `.${cls}`));
-        expect(rules.map((r) => r.style.getPropertyValue('touch-action'))).toContain('pan-y pinch-zoom');
+        const touchActions = rules.map((r) => r.style.getPropertyValue('touch-action'));
+        expect(touchActions).toContain('pan-y');
+        expect(touchActions).not.toContain('pan-y pinch-zoom');
     });
 
     it('shows the strip in the very first commit, and in the first commit after a station change', async () => {
@@ -750,6 +753,256 @@ describe('TideChart', () => {
         await flush();
         expect(mockCapture.options).not.toBe(options);
         expect(heightAt(mockCapture.options, NOW)).toBe(42);
+    });
+
+    describe('zoom', () => {
+        const vp = () => screen.getByTestId('tide-viewport');
+        const strip = () => screen.getByTestId('tide-strip');
+        const winSpan = () => mockCapture.options.xAxis.max - mockCapture.options.xAxis.min;
+        /** The scaleX ratio of the strip transform (1 when absent). */
+        const ratio = (): number => {
+            const m = /scaleX\(([\d.e+-]+)\)/.exec(strip().style.transform);
+            return m ? Number(m[1]) : 1;
+        };
+        /** The time at viewport x, read from the strip's transform and the drawn scale. */
+        const timeAt = (x: number): number => {
+            const drawnScale = mockCapture.options.chart.width / (winSpan() / HOUR);
+            return mockCapture.options.xAxis.min + pxToMs((x - transformX()) / ratio(), drawnScale);
+        };
+        const ctrlWheel = (deltaY: number, clientX = 150) =>
+            fireEvent.wheel(vp(), { deltaY, ctrlKey: true, clientX });
+        const settleWheel = async () => {
+            await act(async () => {
+                jest.advanceTimersByTime(WHEEL_SETTLE_MS);
+            });
+            await flush();
+        };
+        /** Zooms out to a week across the viewport, centered, and settles. */
+        const zoomOutFully = async () => {
+            for (let i = 0; i < 6; i++) ctrlWheel(1000);
+            await settleWheel();
+        };
+        const drawnScale = () => mockCapture.options.chart.width / (winSpan() / HOUR);
+        const nowButton = () => screen.queryByRole('button', { name: 'Now' });
+
+        it('ctrl+wheel stretches the strip without changing options, then redraws once at the new scale', async () => {
+            render(ui());
+            await flush();
+            const before = mockCapture.renders;
+            const opts = mockCapture.options;
+            ctrlWheel(100);
+            expect(strip().style.transform).toMatch(/scaleX\(0\.83/);
+            expect(mockCapture.options).toBe(opts);
+            // Tooltip and crosshair are hidden, but the grab cursor is not set.
+            expect(mockChart.tooltip.hide).toHaveBeenCalledWith(0);
+            expect(mockChart.xAxis[0].removePlotLine).toHaveBeenCalledWith('custom-crosshair');
+            expect(vp().style.cursor).toBe('');
+            // The tooltip stays suppressed during the gesture.
+            expect(mockCapture.options.tooltip.formatter.call({ x: NOW, y: 5 })).toBe(false);
+            await flush();
+            expect(mockCapture.options).toBe(opts);
+            expect(mockCapture.renders).toBe(before);
+
+            await settleWheel();
+            expect(mockCapture.renders).toBe(before + 1);
+            expect(mockCapture.options.chart.width).toBeCloseTo(msToPx(winSpan(), 15 / 1.2));
+            expect(strip().style.width).toBe(`${mockCapture.options.chart.width}px`);
+            expect(strip().style.transform).not.toMatch(/scaleX/);
+            expect(mockCapture.options.tooltip.formatter.call({ x: NOW, y: 5 })).not.toBe(false);
+        });
+
+        it('the anchor time stays under the cursor across the settle redraw', async () => {
+            render(ui());
+            await flush();
+            const anchorX = 60;
+            const t0 = timeAt(anchorX);
+            ctrlWheel(300, anchorX);
+            expect(ratio()).toBeLessThan(1);
+            // During the stretch, the same time is still under the cursor.
+            expect(Math.abs(timeAt(anchorX) - t0)).toBeLessThan(1000);
+            await settleWheel();
+            expect(ratio()).toBe(1);
+            expect(Math.abs(timeAt(anchorX) - t0)).toBeLessThan(1000);
+            // The visible range (tooltip clamp) covers the whole viewport in strip px.
+            const ctx = { chart: { plotLeft: 0, plotTop: 16, get: () => undefined } };
+            const left = -transformX();
+            const pos = mockCapture.options.tooltip.positioner.call(ctx, 80, 40, {
+                x: NOW + HOUR / 4,
+                plotX: left + 2,
+                plotY: 100,
+            });
+            expect(pos.x).toBeCloseTo(left + 4);
+        });
+
+        it('holds data updates during a zoom gesture and applies them on settle', async () => {
+            render(ui());
+            await flush();
+            const heldDay = ts('2027-06-14T06:00:00Z');
+            const hasPointAt = (t: number) =>
+                mockCapture.options.series[0].data.some((p: any) => p.x === t);
+            expect(mockCapture.options.xAxis.max).toBeGreaterThan(heldDay);
+            expect(hasPointAt(heldDay)).toBe(false);
+
+            ctrlWheel(100);
+            const opts = mockCapture.options;
+            const renders = mockCapture.renders;
+            act(() => mockDays.ensureRange!(heldDay, heldDay + HOUR));
+            await flush();
+            // The day loaded, but nothing redraws mid-gesture.
+            expect(mockCapture.options).toBe(opts);
+            expect(mockCapture.renders).toBe(renders);
+
+            await settleWheel();
+            expect(mockCapture.options).not.toBe(opts);
+            expect(hasPointAt(heldDay)).toBe(true);
+        });
+
+        it('a pinch that takes over a wheel zoom keeps holding data until it ends', async () => {
+            render(ui());
+            await flush();
+            const heldDay = ts('2027-06-14T06:00:00Z');
+            ctrlWheel(100);
+            const opts = mockCapture.options;
+            act(() => mockDays.ensureRange!(heldDay, heldDay + HOUR));
+            await flush();
+
+            // A second zoom start (pinch) with no settle in between.
+            fireEvent.pointerDown(vp(), { clientX: 100, pointerId: 1, pointerType: 'touch' });
+            fireEvent.pointerDown(vp(), {
+                clientX: 200,
+                pointerId: 2,
+                pointerType: 'touch',
+                isPrimary: false,
+            });
+            // Another chunk arrives (outside the window) and re-renders.
+            act(() => mockDays.ensureRange!(NOW + 40 * MS_PER_DAY, NOW + 41 * MS_PER_DAY));
+            await flush();
+            expect(mockCapture.options).toBe(opts);
+
+            fireEvent.pointerUp(vp(), { clientX: 200, pointerId: 2, pointerType: 'touch', isPrimary: false });
+            await flush();
+            expect(mockCapture.options).not.toBe(opts);
+            expect(mockCapture.options.series[0].data.some((p: any) => p.x === heldDay)).toBe(true);
+            fireEvent.pointerUp(vp(), { clientX: 100, pointerId: 1, pointerType: 'touch' });
+            await flush();
+        });
+
+        it('re-clamps the scale when the viewport widens, idle or mid-press', async () => {
+            let width = 300;
+            jest.spyOn(Element.prototype, 'clientWidth', 'get').mockImplementation(() => width);
+            let notify: (() => void) | null = null;
+            const g = globalThis as { ResizeObserver?: unknown };
+            const original = g.ResizeObserver;
+            g.ResizeObserver = class {
+                constructor(cb: () => void) {
+                    notify = cb;
+                }
+                observe() {}
+                disconnect() {}
+            };
+            try {
+                render(ui());
+                await flush();
+                await zoomOutFully();
+                expect(drawnScale()).toBeCloseTo(300 / 168);
+
+                // Idle: the controller settles and the chart redraws at the clamp.
+                width = 1200;
+                act(() => notify?.());
+                await flush();
+                expect(drawnScale()).toBeCloseTo(1200 / 168);
+                expect(transformX()).toBeCloseTo(
+                    stripTranslateX(mockCapture.options.xAxis.min, NOW, 1200, 1200 / 168),
+                );
+
+                // Back to narrow and fully out again.
+                width = 300;
+                act(() => notify?.());
+                await flush();
+                await zoomOutFully();
+                expect(drawnScale()).toBeCloseTo(300 / 168);
+
+                // Mid-press: no settle comes from the controller, the chart still commits.
+                fireEvent.pointerDown(vp(), { clientX: 150, buttons: 1, pointerId: 1 });
+                width = 1200;
+                act(() => notify?.());
+                await flush();
+                expect(drawnScale()).toBeCloseTo(1200 / 168);
+                expect(ratio()).toBe(1);
+                fireEvent.pointerUp(vp(), { clientX: 150, buttons: 0, pointerId: 1 });
+                await flush();
+            } finally {
+                g.ResizeObserver = original;
+            }
+        });
+
+        it('resets to the default scale on station change', async () => {
+            const { rerender } = render(ui());
+            await flush();
+            await zoomOutFully();
+            expect(drawnScale()).toBeCloseTo(300 / 168);
+
+            // A zoom still in progress when the station changes.
+            ctrlWheel(100);
+            mockTideData = makeSeed('B');
+            rerender(ui());
+            await flush();
+            expect(mockCapture.options.chart.width).toBe(msToPx(winSpan(), 15));
+            expect(strip().style.transform).not.toMatch(/scaleX/);
+            expect(transformX()).toBeCloseTo(stripTranslateX(mockCapture.options.xAxis.min, NOW, 300));
+
+            // Data is not held: a new day inside the window redraws.
+            const opts = mockCapture.options;
+            const day = mockCapture.options.xAxis.max - 12 * HOUR;
+            act(() => mockDays.ensureRange!(day, day + HOUR));
+            await flush();
+            expect(mockCapture.options).not.toBe(opts);
+        });
+
+        it('Now button uses a pixel threshold at week view', async () => {
+            render(ui());
+            await flush();
+            await zoomOutFully();
+            const scale = 300 / 168;
+            expect(drawnScale()).toBeCloseTo(scale);
+            expect(nowButton()).toBeNull();
+
+            // Three hours (~5 px): no Now button, at settle or on a clock tick.
+            fireEvent.wheel(vp(), { deltaX: msToPx(3 * HOUR, scale), deltaY: 0 });
+            await settleWheel();
+            expect(nowButton()).toBeNull();
+            act(() => {
+                jest.advanceTimersByTime(60_000);
+            });
+            await flush();
+            expect(nowButton()).toBeNull();
+
+            // One day (~43 px): the Now button shows.
+            fireEvent.wheel(vp(), { deltaX: msToPx(24 * HOUR, scale), deltaY: 0 });
+            await settleWheel();
+            expect(nowButton()).not.toBeNull();
+        });
+
+        it('zoom-out prefetches the wider span without the TideInfo spinner', async () => {
+            render(ui());
+            await flush();
+            mockEnsureCalls.length = 0;
+            await zoomOutFully();
+            const [a, b] = mockEnsureCalls[mockEnsureCalls.length - 1];
+            expect(b - a).toBeGreaterThanOrEqual(7 * MS_PER_DAY + 4 * MS_PER_DAY - 1);
+            // Days come through the per-day cache only (never the context's seed query).
+            for (const [opts] of query.mock.calls) expect(opts.fetchPolicy).toBe('no-cache');
+            // The window widened to cover the week plus margins.
+            expect(winSpan()).toBeGreaterThanOrEqual(11 * MS_PER_DAY);
+        });
+
+        it('describes zoom in the viewport label', async () => {
+            render(ui());
+            await flush();
+            expect(vp().getAttribute('aria-label')).toBe(
+                'Tide chart. Drag or use arrow keys to move through time; pinch, ctrl+scroll, or plus and minus keys zoom; Home returns to now.',
+            );
+        });
     });
 
     it('renders nothing without tide data', () => {

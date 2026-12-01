@@ -23,9 +23,9 @@ import {
 import {
     computeYRange,
     MS_PER_DAY,
-    MS_PER_HOUR,
     msToPx,
     needsRewindow,
+    PX_PER_HOUR,
     pxToMs,
     RenderWindow,
     renderWindowFor,
@@ -45,13 +45,17 @@ import type { PanCallbacks, PanController } from '@/utils/panController';
 const PREFETCH_PAD_MS = 2 * MS_PER_DAY;
 const PREFETCH_THROTTLE_MS = 200;
 const CLOCK_TICK_MS = 60_000;
-/** The Now button shows only when now is further than this from the center. */
-const SHOW_NOW_THRESHOLD_MS = MS_PER_HOUR;
+/** The Now button shows only when now is further than this from the center, in px. */
+const SHOW_NOW_THRESHOLD_PX = 15;
 /** Chart.update flags: redraw, one-to-one arrays, no animation. */
 const UPDATE_ARGS: [boolean, boolean, boolean] = [true, true, false];
 const LOAD_ERROR_TEXT = "Couldn't load tides";
 const VIEWPORT_LABEL =
-    'Tide chart. Drag or use arrow keys to move through time; Home returns to now.';
+    'Tide chart. Drag or use arrow keys to move through time; pinch, ctrl+scroll, or plus and minus keys zoom; Home returns to now.';
+
+/** True when now is far enough from the center, on screen, to offer the Now button. */
+const nowIsFar = (center: number, now: number, pxPerHour: number): boolean =>
+    msToPx(Math.abs(center - now), pxPerHour) > SHOW_NOW_THRESHOLD_PX;
 
 /** Returns the first value seen for `key`, until `key` changes. */
 function useStableValue<T>(value: T, key: string): T {
@@ -70,10 +74,13 @@ interface WindowDay {
 }
 
 /**
- * Fixed-scale (15 px/hour) tide chart. A wide Highcharts strip covering the
- * rendered window slides inside a clipped viewport by CSS transform; drag,
- * momentum, wheel, and keys move it without a chart redraw. Days load in the
- * background as the view nears them.
+ * Zoomable tide chart (15 px/hour by default and at most, down to a week per
+ * viewport). A wide Highcharts strip covering the rendered window slides
+ * inside a clipped viewport by CSS transform; drag, momentum, wheel, and keys
+ * move it without a chart redraw. A zoom gesture (pinch, ctrl/meta wheel,
+ * +/- keys) stretches the strip with a CSS scaleX and redraws once, at the
+ * new scale, when it settles. Days load in the background as the view nears
+ * them; data that arrives mid-zoom is held for that one redraw.
  */
 export default function TideChart() {
     const { tideData } = useTideContext();
@@ -99,6 +106,17 @@ export default function TideChart() {
     const [win, setWin] = useState<RenderWindow>(() =>
         renderWindowFor(Date.now(), offsetAt, widthRef.current),
     );
+    /** The scale (px/hour) the strip is drawn at; the live scale is controller.scale. */
+    const [scale, setScale] = useState(PX_PER_HOUR);
+    /** The latest scale asked for, possibly not rendered yet. */
+    const scaleRef = useRef(scale);
+    /** True from a zoom start to its settle: data and re-windows are held back. */
+    const [zooming, setZooming] = useState(false);
+    const zoomingRef = useRef(false);
+    const versionRef = useRef(version);
+    versionRef.current = version;
+    /** The data version the strip showed when the zoom began. */
+    const frozenVersionRef = useRef(version);
     const [storedYRange, setYRange] = useState<YRange | null>(null);
     const [showNow, setShowNow] = useState(false);
     const [now, setNow] = useState(() => Date.now());
@@ -120,37 +138,60 @@ export default function TideChart() {
         setYRange(null);
         setShowNow(false);
         setWin(renderWindowFor(Date.now(), offsetAt, widthRef.current));
+        // The new controller starts at the default scale. The old one was
+        // disposed, which ends a zoom without a settle, so reset here.
+        setScale(PX_PER_HOUR);
+        scaleRef.current = PX_PER_HOUR;
+        setZooming(false);
+        zoomingRef.current = false;
     }
 
     /** The window the strip is drawn for; the transform must use this one. */
     const committedWinRef = useRef(win);
     /** The latest window asked for, possibly not rendered yet. */
     const requestedWinRef = useRef(win);
+    /** The scale the strip is drawn at (committed with the window). */
+    const renderedScaleRef = useRef(scale);
     const lastPrefetchRef = useRef(-Infinity);
     const controllerRef = useRef<PanController | null>(null);
 
-    /** The strip's current translate, or null before the controller exists. */
-    const currentTranslateX = useCallback((): number | null => {
+    /**
+     * The strip's current translate and horizontal stretch (live scale over
+     * drawn scale), or null before the controller exists.
+     */
+    const currentPlacement = useCallback((): { x: number; ratio: number } | null => {
         const controller = controllerRef.current;
         if (!controller) return null;
-        return stripTranslateX(committedWinRef.current.startTime, controller.center, widthRef.current);
+        const live = controller.scale;
+        return {
+            x: stripTranslateX(
+                committedWinRef.current.startTime,
+                controller.center,
+                widthRef.current,
+                live,
+            ),
+            ratio: live / renderedScaleRef.current,
+        };
     }, []);
 
     const applyTransform = useCallback(() => {
         const strip = stripRef.current;
-        const x = currentTranslateX();
-        if (!strip || x === null) return;
-        strip.style.transform = `translate3d(${x}px,0,0)`;
+        const placement = currentPlacement();
+        if (!strip || placement === null) return;
+        const { x, ratio } = placement;
+        strip.style.transform =
+            ratio === 1 ? `translate3d(${x}px,0,0)` : `translate3d(${x}px,0,0) scaleX(${ratio})`;
         // Highcharts caches the container's page position for hover and tap
         // hit-testing and only clears it on reflow (off here), mouseenter or
         // mouseleave, or a parent scroll; a transform changes none of those.
         const pointer = chartRef.current?.chart?.pointer as { chartPosition?: unknown } | undefined;
         if (pointer) delete pointer.chartPosition;
-    }, [currentTranslateX]);
+    }, [currentPlacement]);
 
     const prefetchAround = useCallback(
         (center: number) => {
-            const half = pxToMs(widthRef.current) / 2 + PREFETCH_PAD_MS;
+            const live = controllerRef.current?.scale ?? scaleRef.current;
+            const half = pxToMs(widthRef.current, live) / 2 + PREFETCH_PAD_MS;
             ensureRange(center - half, center + half);
         },
         [ensureRange],
@@ -158,8 +199,27 @@ export default function TideChart() {
 
     const rewindowIfNeeded = useCallback(
         (center: number) => {
-            if (!needsRewindow(requestedWinRef.current, center, widthRef.current)) return;
-            const next = renderWindowFor(center, offsetAt, widthRef.current);
+            const pxPerHour = scaleRef.current;
+            if (!needsRewindow(requestedWinRef.current, center, widthRef.current, pxPerHour)) {
+                return;
+            }
+            const next = renderWindowFor(center, offsetAt, widthRef.current, pxPerHour);
+            if (sameWindow(next, requestedWinRef.current)) return;
+            requestedWinRef.current = next;
+            setWin(next);
+        },
+        [offsetAt],
+    );
+
+    /**
+     * Commits a new scale with the window for it, in one handler so React
+     * draws both in one render.
+     */
+    const commitScale = useCallback(
+        (center: number, pxPerHour: number) => {
+            scaleRef.current = pxPerHour;
+            setScale(pxPerHour);
+            const next = renderWindowFor(center, offsetAt, widthRef.current, pxPerHour);
             if (sameWindow(next, requestedWinRef.current)) return;
             requestedWinRef.current = next;
             setWin(next);
@@ -169,6 +229,13 @@ export default function TideChart() {
 
     const setCursor = (cursor: string) => {
         if (viewportRef.current) viewportRef.current.style.cursor = cursor;
+    };
+
+    const hideHover = () => {
+        const chart = chartRef.current?.chart;
+        if (!chart) return;
+        chart.tooltip.hide(0);
+        chart.xAxis[0]?.removePlotLine('custom-crosshair');
     };
 
     // Callbacks read the current controller through the ref: a disposed one
@@ -184,15 +251,24 @@ export default function TideChart() {
                 lastPrefetchRef.current = t;
                 prefetchAround(controller.center);
             }
-            rewindowIfNeeded(controller.center);
+            // A zoom re-windows once, at its settle.
+            if (!controller.isZooming()) rewindowIfNeeded(controller.center);
         },
         onSettle: () => {
             const controller = controllerRef.current;
             if (!controller) return;
             setCursor('');
             prefetchAround(controller.center);
-            rewindowIfNeeded(controller.center);
-            setShowNow(Math.abs(controller.center - Date.now()) > SHOW_NOW_THRESHOLD_MS);
+            if (controller.scale !== scaleRef.current) {
+                commitScale(controller.center, controller.scale);
+            } else {
+                rewindowIfNeeded(controller.center);
+            }
+            if (zoomingRef.current) {
+                zoomingRef.current = false;
+                setZooming(false);
+            }
+            setShowNow(nowIsFar(controller.center, Date.now(), controller.scale));
         },
         onGlideTarget: (stop) => {
             setCursor('');
@@ -200,30 +276,50 @@ export default function TideChart() {
         },
         onDragStart: () => {
             setCursor('grabbing');
-            const chart = chartRef.current?.chart;
-            if (!chart) return;
-            chart.tooltip.hide(0);
-            chart.xAxis[0]?.removePlotLine('custom-crosshair');
+            hideHover();
         },
         onFollowingChange: () => {},
-        onZoomStart: () => {},
+        // May fire again before a settle (a pinch taking over a wheel zoom):
+        // freeze the data version only on the first call.
+        onZoomStart: () => {
+            hideHover();
+            if (zoomingRef.current) return;
+            zoomingRef.current = true;
+            frozenVersionRef.current = versionRef.current;
+            setZooming(true);
+        },
     };
     const { controller } = useChartPan(viewportRef, station, callbacks);
     controllerRef.current = controller;
 
     const yRange = storedYRange ?? seedYRange;
     const ready = tideData !== null && yRange !== null;
+    // Mid-zoom renders show the data the zoom started with; the settle render
+    // picks up everything that arrived.
+    const viewVersion = zooming ? frozenVersionRef.current : version;
+
+    // The controller clamps its scale to the viewport. When it changes the
+    // scale while idle it settles (which commits); during a press it does
+    // not, so commit here too. A zoom commits at its own settle.
+    useLayoutEffect(() => {
+        if (width <= 0) return;
+        controller.setViewportWidth(width);
+        if (!controller.isZooming() && controller.scale !== scaleRef.current) {
+            commitScale(controller.center, controller.scale);
+        }
+    }, [controller, width, commitScale]);
 
     // A new controller emits nothing when created, and a redraw for a new
-    // window or width moves the strip's origin: place the strip from the
-    // controller's center before paint, so the view never jumps.
+    // window, width, or scale moves the strip's origin: place the strip from
+    // the controller's center before paint, so the view never jumps.
     useLayoutEffect(() => {
         committedWinRef.current = win;
         requestedWinRef.current = win;
+        renderedScaleRef.current = scale;
         applyTransform();
-        // A wider viewport may need a wider window.
-        rewindowIfNeeded(controller.center);
-    }, [win, width, controller, ready, applyTransform, rewindowIfNeeded]);
+        // A wider viewport may need a wider window (a zoom re-windows at its settle).
+        if (!controller.isZooming()) rewindowIfNeeded(controller.center);
+    }, [win, width, scale, controller, ready, applyTransform, rewindowIfNeeded]);
 
     // Load the days around the starting view (and again for a new station).
     useEffect(() => {
@@ -239,7 +335,7 @@ export default function TideChart() {
             const next = computeYRange(prev, extent ? [extent.min, extent.max] : []);
             return prev && next && prev.min === next.min && prev.max === next.max ? prev : next;
         });
-    }, [version, heightExtent, seedYRange]);
+    }, [viewVersion, heightExtent, seedYRange]);
 
     useEffect(() => {
         const timer = setInterval(() => {
@@ -249,16 +345,16 @@ export default function TideChart() {
             if (!controller) return;
             controller.followTo(t);
             // A still, non-following view drifts away from now as time passes.
-            if (!controller.isDragging() && !controller.isGliding()) {
-                setShowNow(Math.abs(controller.center - t) > SHOW_NOW_THRESHOLD_MS);
+            if (!controller.isDragging() && !controller.isGliding() && !controller.isZooming()) {
+                setShowNow(nowIsFar(controller.center, t, controller.scale));
             }
         }, CLOCK_TICK_MS);
         return () => clearInterval(timer);
     }, []);
 
-    // `version` stands in for the cache contents, which offsetAt reads.
+    // `viewVersion` stands in for the cache contents, which offsetAt reads.
     const days = useMemo<WindowDay[]>(() => {
-        void version;
+        void viewVersion;
         const keys = dayKeysBetween(
             dayKeyAt(win.startTime, offsetAt),
             dayKeyAt(win.endTime - 1, offsetAt),
@@ -268,28 +364,33 @@ export default function TideChart() {
             start: stationMidnightOf(key, offsetAt),
             end: stationMidnightOf(addDays(key, 1), offsetAt),
         }));
-    }, [win, offsetAt, version]);
+    }, [win, offsetAt, viewVersion]);
     // Every chunk arrival bumps `version`, but the chart redraws only when
     // what it shows changed: same-content values keep their identity, so
     // options (and HighchartsReact, which is memo'd) stay put.
     const starts = days.map((d) => d.start);
     const dayStarts = useStableValue(starts, starts.join(','));
     const freshData = useMemo(() => {
-        void version;
+        void viewVersion;
         return pointsBetween(win.startTime, win.endTime);
-    }, [version, win, pointsBetween]);
+    }, [viewVersion, win, pointsBetween]);
     const data = useStableValue(
         freshData,
         `${win.startTime}:${win.endTime}:${dataSignature(freshData)}`,
     );
 
-    const isDragging = useCallback(() => controllerRef.current?.isDragging() ?? false, []);
+    // The tooltip stays suppressed while dragging or zooming.
+    const isDragging = useCallback(() => {
+        const controller = controllerRef.current;
+        return controller ? controller.isDragging() || controller.isZooming() : false;
+    }, []);
     // Read live by the tooltip positioner: the strip moves by transform
-    // without rebuilding the options. Visible chart x is [-translateX, -translateX + width].
+    // without rebuilding the options. Visible strip x is
+    // [-translateX / ratio, (width - translateX) / ratio].
     const visibleRange = useCallback((): VisibleRange => {
-        const x = currentTranslateX() ?? 0;
-        return { left: -x, right: -x + widthRef.current };
-    }, [currentTranslateX]);
+        const { x, ratio } = currentPlacement() ?? { x: 0, ratio: 1 };
+        return { left: -x / ratio, right: (widthRef.current - x) / ratio };
+    }, [currentPlacement]);
 
     // The time under the pointer, set by the gap guard before Highcharts
     // handles the event; read by the tooltip formatter and mouseOver.
@@ -314,9 +415,10 @@ export default function TideChart() {
                       isDragging,
                       visibleRange,
                       pointerTime,
+                      pxPerHour: scale,
                   })
                 : null,
-        [data, win, yRange, offsetAt, dayStarts, isDragging, visibleRange, pointerTime],
+        [data, win, yRange, offsetAt, dayStarts, isDragging, visibleRange, pointerTime, scale],
     );
 
     // Move the Now line each minute, and put it back at the current time after
@@ -361,7 +463,7 @@ export default function TideChart() {
                     position: 'relative',
                     overflow: 'hidden',
                     height: CHART_HEIGHT,
-                    touchAction: 'pan-y pinch-zoom',
+                    touchAction: 'pan-y',
                     cursor: 'grab',
                     userSelect: 'none',
                     WebkitUserSelect: 'none',
@@ -370,8 +472,14 @@ export default function TideChart() {
                 <Box
                     ref={stripRef}
                     data-testid="tide-strip"
-                    style={{ width: msToPx(win.endTime - win.startTime) }}
-                    sx={{ position: 'absolute', left: 0, top: 0, willChange: 'transform' }}
+                    style={{ width: msToPx(win.endTime - win.startTime, scale) }}
+                    sx={{
+                        position: 'absolute',
+                        left: 0,
+                        top: 0,
+                        willChange: 'transform',
+                        transformOrigin: '0 0',
+                    }}
                 >
                     <HighchartsReact
                         ref={chartRef}
@@ -384,8 +492,8 @@ export default function TideChart() {
                             key={d.key}
                             component="span"
                             style={{
-                                left: msToPx(d.start - win.startTime),
-                                width: msToPx(d.end - d.start),
+                                left: msToPx(d.start - win.startTime, scale),
+                                width: msToPx(d.end - d.start, scale),
                             }}
                             sx={{
                                 position: 'absolute',
