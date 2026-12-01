@@ -115,3 +115,33 @@ export const mergeDay = (a: DayData | undefined, b: DayData): DayData => ({
     predictions: mergeByTimestamp(a?.predictions ?? [], b.predictions),
     extremes: mergeByTimestamp(a?.extremes ?? [], b.extremes),
 });
+
+// Views over one float64, for hashing a number's exact bits.
+const hashF64 = new Float64Array(1);
+const hashU32 = new Uint32Array(hashF64.buffer);
+const FNV_PRIME = 0x01000193;
+
+/** FNV-1a step over both 32-bit words of `v`'s float64 bits. */
+const mixNumber = (h: number, v: number): number => {
+    hashF64[0] = v;
+    h = Math.imul(h ^ hashU32[0], FNV_PRIME);
+    return Math.imul(h ^ hashU32[1], FNV_PRIME);
+};
+
+/**
+ * Content key for a set of points: counts plus a hash of every timestamp,
+ * height, and extreme type. Each FNV step is a bijection of the running
+ * hash, so changing any single value always changes the key. A merge can
+ * replace a point's height at the same timestamp, so counts and endpoint
+ * timestamps alone are not enough.
+ */
+export const dataSignature = (data: DayData): string => {
+    let h = 0x811c9dc5;
+    for (const p of data.predictions) {
+        h = mixNumber(mixNumber(h, p.timestamp), p.height);
+    }
+    for (const e of data.extremes) {
+        h = mixNumber(mixNumber(mixNumber(h, e.timestamp), e.height), e.type === 'HIGH' ? 1 : 0);
+    }
+    return `${data.predictions.length},${data.extremes.length},${(h >>> 0).toString(36)}`;
+};

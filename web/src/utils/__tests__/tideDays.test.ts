@@ -2,6 +2,7 @@ import {
     addDays,
     chunkRequest,
     completeSeedDays,
+    dataSignature,
     dayKeyAt,
     dayKeyOf,
     dayKeysBetween,
@@ -128,5 +129,42 @@ describe('mergeDay', () => {
         const e = (t: number, h: number) => ({ type: 'LOW' as const, timestamp: t, localTime: 'x', height: h });
         const m = mergeDay({ predictions: [], extremes: [e(1, 1)] }, { predictions: [], extremes: [e(1, 2), e(0, 0)] });
         expect(m.extremes.map(x => [x.timestamp, x.height])).toEqual([[0, 0], [1, 2]]);
+    });
+});
+
+describe('dataSignature', () => {
+    const base = (): DayData => ({
+        predictions: [pred(0, 'a', 1), pred(1000, 'b', 2), pred(2000, 'c', 3)],
+        extremes: [{ type: 'HIGH', timestamp: 1000, localTime: 'b', height: 2 }],
+    });
+
+    it('is equal for equal content in different objects', () => {
+        expect(dataSignature(base())).toBe(dataSignature(base()));
+    });
+
+    it('changes when one middle height changes, with the same count and endpoints', () => {
+        const d = base();
+        d.predictions[1] = { ...d.predictions[1], height: 2.01 };
+        expect(dataSignature(d)).not.toBe(dataSignature(base()));
+    });
+
+    it('changes when a middle timestamp moves', () => {
+        const d = base();
+        d.predictions[1] = { ...d.predictions[1], timestamp: 1001 };
+        expect(dataSignature(d)).not.toBe(dataSignature(base()));
+    });
+
+    it('changes when an extreme height or type changes', () => {
+        const h = base();
+        h.extremes[0] = { ...h.extremes[0], height: 2.5 };
+        const t = base();
+        t.extremes[0] = { ...t.extremes[0], type: 'LOW' };
+        expect(dataSignature(h)).not.toBe(dataSignature(base()));
+        expect(dataSignature(t)).not.toBe(dataSignature(base()));
+        expect(dataSignature(t)).not.toBe(dataSignature(h));
+    });
+
+    it('distinguishes empty from non-empty data', () => {
+        expect(dataSignature({ predictions: [], extremes: [] })).not.toBe(dataSignature(base()));
     });
 });

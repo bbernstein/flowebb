@@ -28,7 +28,13 @@ import {
     stripTranslateX,
     YRange,
 } from '@/utils/chartScale';
-import { addDays, DayData, dayKeyAt, dayKeysBetween, stationMidnightOf } from '@/utils/tideDays';
+import {
+    addDays,
+    dataSignature,
+    dayKeyAt,
+    dayKeysBetween,
+    stationMidnightOf,
+} from '@/utils/tideDays';
 import type { PanCallbacks, PanController } from '@/utils/panController';
 
 /** Days loaded beyond each edge of the viewport. */
@@ -42,23 +48,6 @@ const UPDATE_ARGS: [boolean, boolean, boolean] = [true, true, false];
 const LOAD_ERROR_TEXT = "Couldn't load tides";
 const VIEWPORT_LABEL =
     'Tide chart. Drag or use arrow keys to move through time; Home returns to now.';
-
-/**
- * Cheap content key for the window's points. Days only ever gain points
- * (merged by timestamp), so counts plus the end timestamps change whenever
- * the points do.
- */
-const dataSignature = (data: DayData): string => {
-    const { predictions: p, extremes: e } = data;
-    return [
-        p.length,
-        p[0]?.timestamp,
-        p[p.length - 1]?.timestamp,
-        e.length,
-        e[0]?.timestamp,
-        e[e.length - 1]?.timestamp,
-    ].join(',');
-};
 
 /** Returns the first value seen for `key`, until `key` changes. */
 function useStableValue<T>(value: T, key: string): T {

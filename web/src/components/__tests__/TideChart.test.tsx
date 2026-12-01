@@ -634,6 +634,19 @@ describe('TideChart', () => {
             expect(mockCapture.renders).toBe(renders);
         });
 
+        it('a re-seed with identical points does not rebuild options', async () => {
+            const { rerender } = render(ui());
+            await flush();
+            const options = mockCapture.options;
+            const renders = mockCapture.renders;
+
+            mockTideData = makeSeed('A');
+            rerender(ui());
+            await flush();
+            expect(mockCapture.options).toBe(options);
+            expect(mockCapture.renders).toBe(renders);
+        });
+
         it('the Now button appears on a clock tick once now drifts over an hour away', async () => {
             render(ui());
             await flush();
@@ -657,6 +670,28 @@ describe('TideChart', () => {
             await flush();
             expect(screen.getByRole('button', { name: 'Now' })).toBeInTheDocument();
         });
+    });
+
+    it('a re-seed that corrects one height inside the window redraws with the new height', async () => {
+        const { rerender } = render(ui());
+        await flush();
+        const options = mockCapture.options;
+        const heightAt = (opts: any, t: number) =>
+            opts.series[0].data.find((p: any) => p.x === t)?.y;
+        expect(heightAt(options, NOW)).toBeCloseTo(heightFor('A', NOW));
+
+        // Same count and the same first and last timestamps; only NOW's height changes.
+        const seed = makeSeed('A');
+        mockTideData = {
+            ...seed,
+            predictions: seed.predictions!.map((p) =>
+                p.timestamp === NOW ? { ...p, height: 42 } : p,
+            ),
+        };
+        rerender(ui());
+        await flush();
+        expect(mockCapture.options).not.toBe(options);
+        expect(heightAt(mockCapture.options, NOW)).toBe(42);
     });
 
     it('renders nothing without tide data', () => {
