@@ -507,8 +507,8 @@ describe('buildStripOptions zoom scale', () => {
 
     it('week view hides x tick marks; hour-tick scales keep the default', () => {
         expect(make({ pxPerHour: 2 }).xAxis.tickWidth).toBe(0);
-        expect(make().xAxis).not.toHaveProperty('tickWidth');
-        expect(make({ pxPerHour: 10 }).xAxis).not.toHaveProperty('tickWidth');
+        expect(make().xAxis.tickWidth).toBe(1);
+        expect(make({ pxPerHour: 10 }).xAxis.tickWidth).toBe(1);
     });
 
     it('formatDayLabel short form', () => {
