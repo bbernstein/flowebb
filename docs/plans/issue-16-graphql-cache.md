@@ -1,6 +1,6 @@
 # Issue #16: remove the unused GraphQLCache, use gqlgen's built-in query cache
 
-Status: Done on branch `backend/16-remove-graphql-cache`, PR pending.
+Status: Done on branch `backend/16-remove-graphql-cache`, PR #30.
 
 ## Decision (owner, 2026-11-30)
 
