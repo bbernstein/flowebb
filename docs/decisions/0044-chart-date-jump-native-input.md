@@ -13,8 +13,9 @@ and [0043](0043-zoomable-tide-chart.md).
 
 ## Decision
 
-- **Control.** An icon button (`aria-label="Jump to date"`) sits left of the
-  Now button in the row under the chart and is always visible. It opens a
+- **Control.** An icon button (`aria-label="Jump to date"`) is always visible and
+  sits at the right edge of the row under the chart; the Now button appears to
+  its left, so the calendar never moves under the finger. It opens a
   visually hidden native `<input type="date">` with `showPicker()`. Where
   `showPicker` is missing or throws, it falls back to `focus()` then `click()`.
   The input is rendered, not `display: none`, because `showPicker` needs a
@@ -24,12 +25,15 @@ and [0043](0043-zoomable-tide-chart.md).
   and plus the pan limit (365 days). The change handler recomputes that range
   from the current time and ignores empty, partial, or out-of-range values.
 - **Target.** Local noon of the picked day at the station (decision 0011),
-  from the day key and the station offset lookup, so it is DST-safe.
+  from the day key and the station offset lookup. Noon uses the offsets known
+  at pick time; for a not-yet-loaded day across a DST change it can land an
+  hour from noon (same limit as `stationMidnightOf`).
 - **Motion.** `PanController.jumpTo(time)` shares the recenter motion: it
   stops any glide, ends following, jumps close first when far, animates to the
   target, and settles once. Zoom is kept. The chart prefetches around the
-  target as soon as a date is picked. Picking today centers on today's noon
-  without following; Now still recenters and resumes following.
+  target as soon as a date is picked. Picking the day already in the picker (the
+  centered day) is a no-op, because browsers fire no change for an unchanged
+  value; picking any other day jumps to its noon without following; Now still recenters and resumes following.
 
 ## Alternatives rejected
 
@@ -42,7 +46,7 @@ and [0043](0043-zoomable-tide-chart.md).
 ## Consequences
 
 - The picker's look varies by browser and OS.
-- Firefox and older Safari without `showPicker` use the focus/click fallback,
+- Older browsers without `showPicker` on date inputs (Firefox < 101, Safari < 16) use the focus/click fallback,
   which may need a second tap on some browsers.
 - No new dependency and no backend change.
 

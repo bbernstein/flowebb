@@ -1161,6 +1161,24 @@ describe('TideChart', () => {
             expect(nowButton()).toBeInTheDocument();
         });
 
+        it('keeps the calendar button last so Now appears to its left', async () => {
+            proto.showPicker = jest.fn();
+            render(ui());
+            await flush();
+            fireEvent.click(dateButton());
+            fireEvent.change(dateInput(), { target: { value: '2027-07-04' } });
+            settle();
+            await flush();
+            const now = nowButton() as HTMLElement;
+            expect(now).toBeInTheDocument();
+            expect(now.compareDocumentPosition(dateButton()) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+            const row = now.parentElement as HTMLElement;
+            expect(row.lastElementChild).toContainElement(dateButton());
+            expect(dateInput()).toHaveAttribute('aria-label', 'Date to jump to');
+            expect(dateInput()).not.toHaveAttribute('aria-hidden');
+            expect(dateInput().style.fontSize).toBe('16px');
+        });
+
         it('ignores partial, empty, and out-of-range values', async () => {
             proto.showPicker = jest.fn();
             render(ui());

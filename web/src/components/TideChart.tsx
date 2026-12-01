@@ -575,6 +575,15 @@ export default function TideChart() {
                 <YAxisOverlay range={yRange} />
             </Box>
             <Box display="flex" justifyContent="flex-end" alignItems="center" minHeight={30} mt={0.5}>
+                {showNow && (
+                    <Button
+                        size="small"
+                        startIcon={<MyLocationIcon />}
+                        onClick={() => controllerRef.current?.recenter()}
+                    >
+                        Now
+                    </Button>
+                )}
                 <Box sx={{ position: 'relative', display: 'inline-flex' }}>
                     <IconButton size="small" aria-label="Jump to date" onClick={openDatePicker}>
                         <CalendarMonthIcon />
@@ -585,7 +594,7 @@ export default function TideChart() {
                         type="date"
                         data-testid="tide-date-input"
                         tabIndex={-1}
-                        aria-hidden="true"
+                        aria-label="Date to jump to"
                         onChange={onDatePicked}
                         style={{
                             position: 'absolute',
@@ -595,18 +604,11 @@ export default function TideChart() {
                             width: 1,
                             height: 1,
                             pointerEvents: 'none',
+                            // 16px: iOS Safari zooms the page when focusing an input under 16px.
+                            fontSize: 16,
                         }}
                     />
                 </Box>
-                {showNow && (
-                    <Button
-                        size="small"
-                        startIcon={<MyLocationIcon />}
-                        onClick={() => controllerRef.current?.recenter()}
-                    >
-                        Now
-                    </Button>
-                )}
             </Box>
         </Box>
     );
