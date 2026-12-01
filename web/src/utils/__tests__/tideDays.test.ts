@@ -11,6 +11,7 @@ import {
     planChunks,
     splitByDay,
     stationMidnightOf,
+    stationNoonOf,
 } from '../tideDays';
 
 const springForward = Date.parse('2027-03-14T07:00:00Z');
@@ -45,6 +46,19 @@ describe('stationMidnightOf', () => {
 
     it('uses EDT the day after', () => {
         expect(stationMidnightOf('2027-03-15', springOffset)).toBe(Date.parse('2027-03-15T04:00:00Z'));
+    });
+});
+
+describe('stationNoonOf', () => {
+    it('is 12:00 station wall clock', () => {
+        expect(stationNoonOf('2027-01-10', () => 0)).toBe(Date.parse('2027-01-10T12:00:00Z'));
+        expect(stationNoonOf('2027-01-10', () => -18000)).toBe(Date.parse('2027-01-10T17:00:00Z'));
+        expect(stationNoonOf('2027-01-10', () => 36000)).toBe(Date.parse('2027-01-10T02:00:00Z'));
+    });
+
+    it('uses the offset in effect at noon on DST days', () => {
+        expect(stationNoonOf('2027-03-13', springOffset)).toBe(Date.parse('2027-03-13T17:00:00Z'));
+        expect(stationNoonOf('2027-03-14', springOffset)).toBe(Date.parse('2027-03-14T16:00:00Z'));
     });
 });
 

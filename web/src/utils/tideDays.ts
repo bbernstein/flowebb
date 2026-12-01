@@ -15,6 +15,7 @@ export interface Chunk {
     endKey: string;
 }
 
+const MS_PER_HOUR = 3600000;
 const MS_PER_DAY = 86400000;
 
 const keyToUtcMs = (dayKey: string): number => {
@@ -45,6 +46,13 @@ export const dayKeysBetween = (startKey: string, endKey: string): string[] => {
 /** The instant of 00:00 station wall clock on the given day. */
 export const stationMidnightOf = (dayKey: string, offsetAt: OffsetLookup): number => {
     const wall = keyToUtcMs(dayKey);
+    const guess = wall - offsetAt(wall) * 1000;
+    return wall - offsetAt(guess) * 1000;
+};
+
+/** The instant of 12:00 station wall clock on the given day. */
+export const stationNoonOf = (dayKey: string, offsetAt: OffsetLookup): number => {
+    const wall = keyToUtcMs(dayKey) + 12 * MS_PER_HOUR;
     const guess = wall - offsetAt(wall) * 1000;
     return wall - offsetAt(guess) * 1000;
 };
