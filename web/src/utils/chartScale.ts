@@ -7,15 +7,18 @@ export const MS_PER_DAY = 86_400_000;
 export const PAN_LIMIT_MS = 365 * MS_PER_DAY;
 export const RENDER_HALF_SPAN_MS = 3.5 * MS_PER_DAY;
 
-export const msToPx = (ms: number): number => (ms / MS_PER_HOUR) * PX_PER_HOUR;
-export const pxToMs = (px: number): number => (px / PX_PER_HOUR) * MS_PER_HOUR;
+export const msToPx = (ms: number, pxPerHour = PX_PER_HOUR): number =>
+    (ms / MS_PER_HOUR) * pxPerHour;
+export const pxToMs = (px: number, pxPerHour = PX_PER_HOUR): number =>
+    (px / pxPerHour) * MS_PER_HOUR;
 
 /** Horizontal translation of the strip so that centerTime sits at the viewport center. */
 export const stripTranslateX = (
     stripStartTime: number,
     centerTime: number,
     viewportWidth: number,
-): number => viewportWidth / 2 - msToPx(centerTime - stripStartTime);
+    pxPerHour = PX_PER_HOUR,
+): number => viewportWidth / 2 - msToPx(centerTime - stripStartTime, pxPerHour);
 
 /** Keeps the center time within now ± 365 days. */
 export const clampCenter = (centerTime: number, now: number): number =>
@@ -60,16 +63,17 @@ export interface RenderWindow {
 }
 
 /** Half span of the rendered window: 3.5 days, or half the viewport + 2 days if wider. */
-const renderHalfSpan = (viewportWidth: number): number =>
-    Math.max(RENDER_HALF_SPAN_MS, pxToMs(viewportWidth / 2) + 2 * MS_PER_DAY);
+const renderHalfSpan = (viewportWidth: number, pxPerHour: number): number =>
+    Math.max(RENDER_HALF_SPAN_MS, pxToMs(viewportWidth / 2, pxPerHour) + 2 * MS_PER_DAY);
 
 /** center ± the half span (see renderHalfSpan), widened outward to station midnights. */
 export const renderWindowFor = (
     centerTime: number,
     offsetAt: OffsetLookup,
     viewportWidth: number,
+    pxPerHour = PX_PER_HOUR,
 ): RenderWindow => {
-    const half = renderHalfSpan(viewportWidth);
+    const half = renderHalfSpan(viewportWidth, pxPerHour);
     return {
         startTime: stationMidnightOf(dayKeyAt(centerTime - half, offsetAt), offsetAt),
         endTime: stationMidnightOf(addDays(dayKeyAt(centerTime + half, offsetAt), 1), offsetAt),
@@ -81,7 +85,8 @@ export const needsRewindow = (
     win: RenderWindow,
     centerTime: number,
     viewportWidth: number,
+    pxPerHour = PX_PER_HOUR,
 ): boolean => {
-    const margin = pxToMs(viewportWidth / 2) + MS_PER_DAY;
+    const margin = pxToMs(viewportWidth / 2, pxPerHour) + MS_PER_DAY;
     return centerTime - margin < win.startTime || centerTime + margin > win.endTime;
 };
