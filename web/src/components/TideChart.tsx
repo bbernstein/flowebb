@@ -3,10 +3,10 @@ import Highcharts, { Point } from 'highcharts';
 import HighchartsReact from 'highcharts-react-official';
 import { Box } from '@mui/material';
 import { useTideContext } from '@/context/TideContext';
-import { buildOffsetLookup, formatStationTime, getStationDayBounds } from '@/utils/dateTime';
+import { buildOffsetLookup, formatStationTime } from '@/utils/dateTime';
 
 export default function TideChart() {
-    const { tideData, fetchTideData } = useTideContext();
+    const { tideData } = useTideContext();
     const [currentTime, setCurrentTime] = useState<number>(Date.now());
 
     useEffect(() => {
@@ -14,34 +14,10 @@ export default function TideChart() {
         const timer = setInterval(() => {
             const newTime = Date.now();
             setCurrentTime(newTime);
-
-            // Check if we've crossed a 6-hour boundary
-            const oldDate = new Date(currentTime);
-            const newDate = new Date(newTime);
-
-            const oldHour = oldDate.getHours();
-            const newHour = newDate.getHours();
-
-            // If we've crossed a 6-hour boundary (0, 6, 12, 18)
-            if (Math.floor(oldHour / 6) !== Math.floor(newHour / 6)) {
-                // Refresh the tide data
-                if (tideData?.nearestStation) {
-                    const offsetAtNow = buildOffsetLookup(
-                        [...(tideData.predictions ?? []), ...(tideData.extremes ?? [])],
-                        tideData.timeZoneOffsetSeconds
-                    );
-                    const { startDateTime, endDateTime } = getStationDayBounds(
-                        newTime,
-                        offsetAtNow(newTime)
-                    );
-                    console.log("TideChart calling fetchTideData", tideData.nearestStation, startDateTime, endDateTime);
-                    fetchTideData(tideData.nearestStation, startDateTime, endDateTime);
-                }
-            }
         }, 60000); // Update every minute
 
         return () => clearInterval(timer);
-    }, [currentTime, tideData, fetchTideData]);
+    }, []);
 
     if (!tideData) {
         return null;

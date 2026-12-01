@@ -1,9 +1,9 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Box, Card, CardContent, Chip, CircularProgress, Typography } from '@mui/material';
 import { styled } from '@mui/material/styles';
 import TideChart from "@/components/TideChart";
 import { useTideContext } from '@/context/TideContext';
-import { getStationDayBounds } from '@/utils/dateTime';
+import { buildOffsetLookup, getStationDayBounds } from '@/utils/dateTime';
 
 type TideInfoProps = {
     stationId: string;
@@ -17,7 +17,7 @@ const StyledCard = styled(Card)(({ theme }) => ({
 }));
 
 export function TideInfo({ stationId, timeZoneOffsetSeconds }: TideInfoProps) {
-    const { tideData, loading, error, fetchTideData } = useTideContext();
+    const { tideData, error, fetchTideData } = useTideContext();
     const [dataFetched, setDataFetched] = useState(false);
 
     useEffect(() => {
@@ -35,11 +35,29 @@ export function TideInfo({ stationId, timeZoneOffsetSeconds }: TideInfoProps) {
         }
     }, [stationId, fetchTideData, timeZoneOffsetSeconds, dataFetched]);
 
-    if (loading) {
-        return <Box display="flex" justifyContent="center" p={ 3 }><CircularProgress/></Box>;
-    }
+    const lastTickRef = useRef<number>(Date.now());
+    useEffect(() => {
+        // Check every minute whether we crossed a 6-hour boundary (browser hours) and refresh
+        const timer = setInterval(() => {
+            const now = Date.now();
+            const oldHour = new Date(lastTickRef.current).getHours();
+            const newHour = new Date(now).getHours();
+            lastTickRef.current = now;
 
-    if (error) {
+            if (Math.floor(oldHour / 6) !== Math.floor(newHour / 6) && tideData?.nearestStation) {
+                const offsetAt = buildOffsetLookup(
+                    [...(tideData.predictions ?? []), ...(tideData.extremes ?? [])],
+                    tideData.timeZoneOffsetSeconds
+                );
+                const { startDateTime, endDateTime } = getStationDayBounds(now, offsetAt(now));
+                fetchTideData(tideData.nearestStation, startDateTime, endDateTime);
+            }
+        }, 60000);
+
+        return () => clearInterval(timer);
+    }, [tideData, fetchTideData]);
+
+    if (error && !tideData) {
         return (
             <StyledCard variant="outlined">
                 <CardContent>

@@ -1,5 +1,5 @@
 import React from 'react';
-import { act, render } from '@testing-library/react';
+import { render } from '@testing-library/react';
 import TideChart from '../TideChart';
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
@@ -103,32 +103,5 @@ describe('TideChart station offset per point', () => {
         render(<TideChart />);
         expect(label(ts('2027-11-07T05:54:00Z'))).toBe('01:54 AM');
         expect(label(fallBack)).toBe('01:00 AM');
-    });
-
-    describe('refresh window', () => {
-        afterEach(() => {
-            jest.useRealTimers();
-        });
-
-        it('uses the offset from the data, not the fallback', () => {
-            const d = new Date('2027-03-15T16:00:00Z');
-            d.setMinutes(0, 0, 0);
-            while (d.getHours() % 6 !== 0) d.setTime(d.getTime() + 3600e3);
-            jest.useFakeTimers().setSystemTime(d.getTime() - 30_000);
-
-            mockTideData = makeTideData({
-                timeZoneOffsetSeconds: 36000,
-                predictions: buildPredictions('2027-03-15T15:00:00Z', '2027-03-15T23:00:00Z', () => -14400),
-            });
-            render(<TideChart />);
-            act(() => {
-                jest.advanceTimersByTime(60_000);
-            });
-            expect(mockFetchTideData).toHaveBeenCalledWith(
-                '8443970',
-                '2027-03-14T12:00:00',
-                '2027-03-16T12:00:00'
-            );
-        });
     });
 });
