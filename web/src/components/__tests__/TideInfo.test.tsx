@@ -86,6 +86,77 @@ describe('TideInfo', () => {
         });
     });
 
+    describe('six-hour refresh timer', () => {
+        const nearBoundary = () => {
+            const d = new Date('2027-03-15T16:00:00Z');
+            d.setMinutes(0, 0, 0);
+            while (d.getHours() % 6 !== 0) d.setTime(d.getTime() + 3600e3);
+            return d.getTime() - 30_000;
+        };
+        const minuteTimers = (spy: jest.SpyInstance) =>
+            spy.mock.calls.filter(([, delay]) => delay === 60_000).length;
+
+        it('keeps one interval across data updates', () => {
+            jest.useFakeTimers();
+            const setSpy = jest.spyOn(global, 'setInterval');
+            const clearSpy = jest.spyOn(global, 'clearInterval');
+            try {
+                mockTideData = makeTideData({});
+                const { rerender, unmount } = render(
+                    <TideInfo stationId="8443970" timeZoneOffsetSeconds={-18000} />
+                );
+                expect(minuteTimers(setSpy)).toBe(1);
+                const cleared = clearSpy.mock.calls.length;
+
+                mockTideData = makeTideData({ waterLevel: 6 });
+                rerender(<TideInfo stationId="8443970" timeZoneOffsetSeconds={-18000} />);
+                mockTideData = makeTideData({ waterLevel: 7 });
+                rerender(<TideInfo stationId="8443970" timeZoneOffsetSeconds={-18000} />);
+                expect(minuteTimers(setSpy)).toBe(1);
+                expect(clearSpy.mock.calls.length).toBe(cleared);
+
+                unmount();
+                expect(clearSpy.mock.calls.length).toBe(cleared + 1);
+            } finally {
+                setSpy.mockRestore();
+                clearSpy.mockRestore();
+            }
+        });
+
+        it('refreshes with the latest data after an update', () => {
+            jest.useFakeTimers().setSystemTime(nearBoundary());
+            mockTideData = makeTideData({ timeZoneOffsetSeconds: -18000 });
+            const { rerender } = render(<TideInfo stationId="8443970" timeZoneOffsetSeconds={36000} />);
+
+            mockTideData = makeTideData({
+                timeZoneOffsetSeconds: 36000,
+                predictions: buildPredictions('2027-03-15T15:00:00Z', '2027-03-15T23:00:00Z', () => -14400),
+            });
+            rerender(<TideInfo stationId="8443970" timeZoneOffsetSeconds={36000} />);
+            act(() => {
+                jest.advanceTimersByTime(60_000);
+            });
+            expect(mockFetchTideData).toHaveBeenLastCalledWith(
+                '8443970',
+                '2027-03-14T12:00:00',
+                '2027-03-16T12:00:00'
+            );
+        });
+
+        it('stops refreshing a station once the context holds another station', () => {
+            jest.useFakeTimers().setSystemTime(nearBoundary());
+            mockTideData = makeTideData({});
+            const { rerender } = render(<TideInfo stationId="8443970" timeZoneOffsetSeconds={-18000} />);
+            mockTideData = makeTideData({ nearestStation: 'OTHER' });
+            rerender(<TideInfo stationId="8443970" timeZoneOffsetSeconds={-18000} />);
+            mockFetchTideData.mockClear();
+            act(() => {
+                jest.advanceTimersByTime(60_000);
+            });
+            expect(mockFetchTideData).not.toHaveBeenCalled();
+        });
+    });
+
     it('keeps the card rendered while a refresh is loading', () => {
         mockLoading = true;
         mockTideData = makeTideData({});

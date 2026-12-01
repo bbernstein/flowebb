@@ -39,6 +39,10 @@ export function TideInfo({ stationId, timeZoneOffsetSeconds }: TideInfoProps) {
     }, [stationId, fetchTideData, timeZoneOffsetSeconds, dataFetched]);
 
     const lastTickRef = useRef<number>(Date.now());
+    // The timer reads the latest data through a ref, so a data update does
+    // not tear down and recreate the interval.
+    const tideDataRef = useRef(tideData);
+    tideDataRef.current = tideData;
     useEffect(() => {
         // Check every minute whether we crossed a 6-hour boundary (browser hours) and refresh
         const timer = setInterval(() => {
@@ -46,19 +50,20 @@ export function TideInfo({ stationId, timeZoneOffsetSeconds }: TideInfoProps) {
             const oldHour = new Date(lastTickRef.current).getHours();
             const newHour = new Date(now).getHours();
             lastTickRef.current = now;
+            const latest = tideDataRef.current;
 
-            if (Math.floor(oldHour / 6) !== Math.floor(newHour / 6) && tideData?.nearestStation) {
+            if (Math.floor(oldHour / 6) !== Math.floor(newHour / 6) && latest?.nearestStation) {
                 const offsetAt = buildOffsetLookup(
-                    [...(tideData.predictions ?? []), ...(tideData.extremes ?? [])],
-                    tideData.timeZoneOffsetSeconds
+                    [...(latest.predictions ?? []), ...(latest.extremes ?? [])],
+                    latest.timeZoneOffsetSeconds
                 );
                 const { startDateTime, endDateTime } = getStationDayBounds(now, offsetAt(now));
-                fetchTideData(tideData.nearestStation, startDateTime, endDateTime);
+                fetchTideData(latest.nearestStation, startDateTime, endDateTime);
             }
         }, 60000);
 
         return () => clearInterval(timer);
-    }, [tideData, fetchTideData]);
+    }, [fetchTideData]);
 
     if (error && !tideData) {
         return (
