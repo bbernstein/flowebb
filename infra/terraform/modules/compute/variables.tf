@@ -72,19 +72,6 @@ variable "cache_lru_ttl_minutes" {
   default     = 60
 }
 
-# Cache configuration variables
-variable "cache_graphql_lru_size" {
-  description = "Size of the LRU cache"
-  type        = number
-  default     = 1000
-}
-
-variable "cache_graphql_lru_ttl_minutes" {
-  description = "TTL in minutes for the GraphQL query-string LRU cache (not yet wired into the server; see issue #16)"
-  type        = number
-  default     = 60
-}
-
 variable "cache_dynamo_ttl_days" {
   description = "TTL for DynamoDB cache entries in days"
   type        = number
