@@ -18,8 +18,14 @@ function attach(el: HTMLElement, controller: PanController): () => void {
     let active: number | null = null;
     let captured = false;
 
+    /**
+     * Ends tracking of the active pointer: releases capture and removes the
+     * window-level up/cancel listeners.
+     */
     const release = (pointerId: number): void => {
         active = null;
+        window.removeEventListener('pointerup', onUp);
+        window.removeEventListener('pointercancel', onCancel);
         if (!captured) return;
         captured = false;
         try {
@@ -34,10 +40,20 @@ function attach(el: HTMLElement, controller: PanController): () => void {
         if (e.pointerType === 'mouse' && e.button !== 0) return;
         active = e.pointerId;
         captured = false;
+        // Capture starts only past the drag threshold, so a release outside the
+        // viewport before then is seen only on window.
+        window.addEventListener('pointerup', onUp);
+        window.addEventListener('pointercancel', onCancel);
         controller.pointerDown(e.clientX);
     };
     const onMove = (e: PointerEvent): void => {
         if (e.pointerId !== active) return;
+        if (e.pointerType === 'mouse' && e.buttons === 0) {
+            // The button was released where we could not see it; this is a hover.
+            release(e.pointerId);
+            controller.pointerCancel();
+            return;
+        }
         if (controller.pointerMove(e.clientX) && !captured) {
             captured = true;
             try {
@@ -47,16 +63,18 @@ function attach(el: HTMLElement, controller: PanController): () => void {
             }
         }
     };
-    const onUp = (e: PointerEvent): void => {
+    // Registered on el and, while a pointer is active, on window. An event seen
+    // by el bubbles to window, where `active` is already null, so it runs once.
+    function onUp(e: PointerEvent): void {
         if (e.pointerId !== active) return;
         release(e.pointerId);
         controller.pointerUp(e.clientX);
-    };
-    const onCancel = (e: PointerEvent): void => {
+    }
+    function onCancel(e: PointerEvent): void {
         if (e.pointerId !== active) return;
         release(e.pointerId);
         controller.pointerCancel();
-    };
+    }
     const onWheel = (e: WheelEvent): void => {
         const scale =
             e.deltaMode === 1 ? WHEEL_LINE_PX : e.deltaMode === 2 ? el.clientWidth || 800 : 1;
@@ -79,6 +97,11 @@ function attach(el: HTMLElement, controller: PanController): () => void {
     el.addEventListener('wheel', onWheel, { passive: false });
     el.addEventListener('keydown', onKey);
     return () => {
+        if (active !== null) {
+            // Nothing will deliver this pointer's up any more; end the press.
+            release(active);
+            controller.pointerCancel();
+        }
         el.removeEventListener('pointerdown', onDown);
         el.removeEventListener('pointermove', onMove);
         el.removeEventListener('pointerup', onUp);
