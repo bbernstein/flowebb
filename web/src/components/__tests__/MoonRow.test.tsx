@@ -150,4 +150,11 @@ describe('MoonRow', () => {
         expect(svg.getAttribute('height')).toBe(String(MOON_ROW_HEIGHT));
         expect(svg.querySelector('rect')!.getAttribute('fill')).toBe('#F7F9FC');
     });
+
+    it('draws the bottom line half a pixel inside the row so it is not clipped', () => {
+        setup();
+        const line = screen.getByTestId('moon-row').querySelector('line')!;
+        expect(line.getAttribute('y1')).toBe(String(MOON_ROW_HEIGHT - 0.5));
+        expect(line.getAttribute('y2')).toBe(String(MOON_ROW_HEIGHT - 0.5));
+    });
 });

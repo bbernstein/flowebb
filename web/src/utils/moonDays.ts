@@ -59,14 +59,15 @@ export function moonDaysFor(
         const apsis = apsides.find((e) => inDay(e.t)) ?? null;
         const noon = stationNoonOf(day.key, offsetAt);
         const ref = phase?.t ?? apsis?.t ?? noon;
-        const cycle = moonIllumination(ref).phase;
+        const illumination = moonIllumination(ref);
+        const cycle = illumination.phase;
         const distanceKm = phase?.distanceKm ?? apsis?.distanceKm ?? moonDistanceKm(ref);
         return {
             key: day.key,
             noon,
             ref,
             cycle,
-            fraction: moonIllumination(ref).fraction,
+            fraction: illumination.fraction,
             waxing: cycle < 0.5,
             distanceKm,
             radius: moonRadius(distanceKm),

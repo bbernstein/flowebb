@@ -63,13 +63,16 @@ describe('moonDaysFor', () => {
         const full = moonDaysFor(daysFor('2026-12-23', '2026-12-23', PST), PST)[0].phase!;
         const out = moonDaysFor(
             [
-                { key: 'a', start: full.t - 86_400_000, end: full.t },
-                { key: 'b', start: full.t, end: full.t + 86_400_000 },
+                { key: '2026-12-22', start: full.t - 86_400_000, end: full.t },
+                { key: '2026-12-23', start: full.t, end: full.t + 86_400_000 },
             ],
             PST,
         );
         expect(out[0].phase).toBeNull();
         expect(out[1].phase?.t).toBe(full.t);
+        expect(out[0].noon).toBe(stationNoonOf('2026-12-22', PST));
+        expect(out[1].noon).toBe(stationNoonOf('2026-12-23', PST));
+        expect(out.every((d) => Number.isFinite(d.noon))).toBe(true);
     });
 
     it('handles the 25-hour DST day', () => {

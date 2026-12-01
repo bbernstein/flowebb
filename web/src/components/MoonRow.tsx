@@ -45,7 +45,14 @@ export default function MoonRow({
             style={{ position: 'absolute', top: 0, left: 0 }}
         >
             <rect x={0} y={0} width={width} height={MOON_ROW_HEIGHT} fill="#F7F9FC" />
-            <line x1={0} x2={width} y1={MOON_ROW_HEIGHT} y2={MOON_ROW_HEIGHT} stroke="#E3E8EF" />
+            {/* Half a pixel up, so the 1 px stroke is not half-clipped by the svg edge. */}
+            <line
+                x1={0}
+                x2={width}
+                y1={MOON_ROW_HEIGHT - 0.5}
+                y2={MOON_ROW_HEIGHT - 0.5}
+                stroke="#E3E8EF"
+            />
             {days.map((day) => {
                 const cx = msToPx(day.noon - windowStart, pxPerHour);
                 const tag = day.apsis ? (day.apsis.kind === 'perigee' ? 'P' : 'A') : undefined;

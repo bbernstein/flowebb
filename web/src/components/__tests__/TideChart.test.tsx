@@ -1428,6 +1428,76 @@ describe('TideChart', () => {
             expect(card()).toBeNull();
         });
 
+        it('a resting mouse does not open cards while a wheel pan moves the view, and does after it settles', async () => {
+            render(uiAt(42));
+            await flush();
+            // Moons slide under a still cursor during the pan: no card.
+            fireEvent.wheel(vp(), { deltaX: 60, deltaY: 0 });
+            fireEvent.pointerEnter(moon(TODAY), { pointerType: 'mouse' });
+            expect(card()).toBeNull();
+            fireEvent.pointerLeave(moon(TODAY), { pointerType: 'mouse' });
+            fireEvent.pointerEnter(moon('2027-06-09'), { pointerType: 'mouse' });
+            expect(card()).toBeNull();
+            fireEvent.pointerLeave(moon('2027-06-09'), { pointerType: 'mouse' });
+
+            await act(async () => {
+                jest.advanceTimersByTime(WHEEL_SETTLE_MS);
+            });
+            await flush();
+            fireEvent.pointerEnter(moon(TODAY), { pointerType: 'mouse' });
+            expect(card()).toBeInTheDocument();
+            fireEvent.pointerLeave(moon(TODAY), { pointerType: 'mouse' });
+            expect(card()).toBeNull();
+        });
+
+        it('a resting mouse does not open cards during a key animation; a tap still does', async () => {
+            render(uiAt(42));
+            await flush();
+            fireEvent.keyDown(vp(), { key: 'ArrowRight' });
+            act(() => {
+                jest.advanceTimersByTime(100);
+            });
+            fireEvent.pointerEnter(moon(TODAY), { pointerType: 'mouse' });
+            expect(card()).toBeNull();
+            fireEvent.pointerLeave(moon(TODAY), { pointerType: 'mouse' });
+
+            act(() => {
+                jest.advanceTimersByTime(400);
+            });
+            await flush();
+            fireEvent.pointerEnter(moon(TODAY), { pointerType: 'mouse' });
+            expect(card()).toBeInTheDocument();
+            fireEvent.pointerLeave(moon(TODAY), { pointerType: 'mouse' });
+
+            // Taps are not gated by movement.
+            fireEvent.keyDown(vp(), { key: 'ArrowLeft' });
+            act(() => {
+                jest.advanceTimersByTime(100);
+            });
+            tap(moon(TODAY));
+            expect(card()).toBeInTheDocument();
+        });
+
+        it('opening a card hides the tide tooltip and crosshair', async () => {
+            render(uiAt(42));
+            await flush();
+            mockChart.tooltip.hide.mockClear();
+            mockChart.xAxis[0].removePlotLine.mockClear();
+            tap(moon(TODAY));
+            expect(card()).toBeInTheDocument();
+            expect(mockChart.tooltip.hide).toHaveBeenCalledWith(0);
+            expect(mockChart.xAxis[0].removePlotLine).toHaveBeenCalledWith('custom-crosshair');
+            tap(moon(TODAY));
+            expect(card()).toBeNull();
+
+            mockChart.tooltip.hide.mockClear();
+            mockChart.xAxis[0].removePlotLine.mockClear();
+            fireEvent.pointerEnter(moon(TODAY), { pointerType: 'mouse' });
+            expect(card()).toBeInTheDocument();
+            expect(mockChart.tooltip.hide).toHaveBeenCalledWith(0);
+            expect(mockChart.xAxis[0].removePlotLine).toHaveBeenCalledWith('custom-crosshair');
+        });
+
         it('card is placed under its moon and clamped inside the viewport', async () => {
             render(uiAt(42));
             await flush();

@@ -168,6 +168,11 @@ export default function TideChart({ latitude }: { latitude?: number } = {}) {
     };
     /** True while the clock tick follows now: the card moves with its moon instead. */
     const followTickRef = useRef(false);
+    /**
+     * True from a move (not a follow tick) until its settle. Moons slide under
+     * a resting mouse then, so their pointerenter must not open hover cards.
+     */
+    const viewMovingRef = useRef(false);
 
     // The range from the context's seed, so the first render (and the first
     // after a station change) can draw before the cache effect runs.
@@ -191,6 +196,8 @@ export default function TideChart({ latitude }: { latitude?: number } = {}) {
         zoomingRef.current = false;
         moonCardRef.current = null;
         setMoonCard(null);
+        // The old controller was disposed mid-move without a settle.
+        viewMovingRef.current = false;
     }
 
     /** The window the strip is drawn for; the transform must use this one. */
@@ -330,12 +337,17 @@ export default function TideChart({ latitude }: { latitude?: number } = {}) {
         if (viewportRef.current) viewportRef.current.style.cursor = cursor;
     };
 
-    const hideHover = () => {
-        closeMoon();
+    /** Hides the tide tooltip and crosshair, leaving any moon card open. */
+    const hideChartHover = useCallback(() => {
         const chart = chartRef.current?.chart;
         if (!chart) return;
         chart.tooltip.hide(0);
         chart.xAxis[0]?.removePlotLine('custom-crosshair');
+    }, []);
+
+    const hideHover = () => {
+        closeMoon();
+        hideChartHover();
     };
 
     /**
@@ -360,7 +372,10 @@ export default function TideChart({ latitude }: { latitude?: number } = {}) {
         onMove: () => {
             const controller = controllerRef.current;
             if (!controller) return;
-            if (!followTickRef.current) closeMoon();
+            if (!followTickRef.current) {
+                viewMovingRef.current = true;
+                closeMoon();
+            }
             applyTransform();
             const t = Date.now();
             // A glide prefetches around its predicted stop (onGlideTarget) instead.
@@ -372,6 +387,7 @@ export default function TideChart({ latitude }: { latitude?: number } = {}) {
             if (!controller.isZooming()) rewindowIfNeeded(controller.center);
         },
         onSettle: () => {
+            viewMovingRef.current = false;
             const controller = controllerRef.current;
             if (!controller) return;
             setCursor('');
@@ -506,20 +522,31 @@ export default function TideChart({ latitude }: { latitude?: number } = {}) {
     const southern = (latitude ?? 0) < 0;
     const short = shortDayLabels(scale);
     // Mouse hover opens an unpinned card; a pinned (tapped) card ignores hover.
-    const onMoonHover = useCallback((key: string | null) => {
-        if (moonCardRef.current?.pinned) return;
-        const next = key === null ? null : { key, pinned: false };
-        if (next === null && moonCardRef.current === null) return;
-        moonCardRef.current = next;
-        setMoonCard(next);
-    }, []);
+    // While the view moves, moons slide under a resting cursor: their enters
+    // are ignored (a leave still closes an unpinned card).
+    const onMoonHover = useCallback(
+        (key: string | null) => {
+            if (moonCardRef.current?.pinned) return;
+            if (key !== null && viewMovingRef.current) return;
+            const next = key === null ? null : { key, pinned: false };
+            if (next === null && moonCardRef.current === null) return;
+            if (next !== null) hideChartHover();
+            moonCardRef.current = next;
+            setMoonCard(next);
+        },
+        [hideChartHover],
+    );
     // A tap pins its moon's card, or closes it when that card is already pinned.
-    const onMoonTap = useCallback((key: string) => {
-        const open = moonCardRef.current;
-        const next = open?.pinned && open.key === key ? null : { key, pinned: true };
-        moonCardRef.current = next;
-        setMoonCard(next);
-    }, []);
+    const onMoonTap = useCallback(
+        (key: string) => {
+            const open = moonCardRef.current;
+            const next = open?.pinned && open.key === key ? null : { key, pinned: true };
+            if (next !== null) hideChartHover();
+            moonCardRef.current = next;
+            setMoonCard(next);
+        },
+        [hideChartHover],
+    );
     const onViewportPointerDown = (e: React.PointerEvent) => {
         if (!(e.target as Element).closest('[data-moon-key]')) closeMoon();
     };

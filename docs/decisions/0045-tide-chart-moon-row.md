@@ -21,11 +21,14 @@ level of the strip in [0042](0042-draggable-fixed-scale-tide-chart.md) and
   instants and distances (ch. 50), distance at any instant (ch. 47) and
   illuminated fraction (ch. 48). No dependency and no API field. Perigee time
   has the accuracy of Meeus ch. 50 and gets no numerical refinement. Measured
-  error against Espenak's table was under a minute.
+  against Espenak's table for Nov 2026 to Jan 2027, the error was under a
+  minute. About 35 minutes is Meeus ch. 50's worst case, and the tolerance we
+  accept (see Consequences).
 - **A React SVG layer in the strip.** `MoonRow` draws one moon per
   station-local day at station-local noon, above the Highcharts plot, in strip
   pixels. It moves with the strip's transform and re-renders only when the
-  window, scale or station changes. It does not use the Highcharts renderer or
+  window, scale or station changes, or when the tide data version changes
+  (new station offsets can move a day's noon). It does not use the Highcharts renderer or
   tooltip. The row is a 44 px band: `PLOT_MARGIN.top` is 60 and `CHART_HEIGHT`
   is 344, so the plot keeps its height.
 - **Reference instant.** Each day has one instant that sets its phase drawing,
@@ -47,7 +50,11 @@ level of the strip in [0042](0042-draggable-fixed-scale-tide-chart.md) and
 - **When the card closes.** On any view movement: drag, glide, wheel pan, arrow
   keys, Home, zoom, date jump and Now. Also on a station change. The
   once-a-minute follow-now tick does not close it. The card re-renders under
-  its moon.
+  its moon. While the view moves, a mouse resting over the row does not open
+  cards as moons slide under it; hover works again after the settle. Taps are
+  not affected.
+- **One overlay at a time.** Opening a card hides the tide tooltip and
+  crosshair.
 - **Tooltip flip.** The tide tooltip flips below the point when "above" would
   cross the plot top, so it never covers the moons.
 
@@ -67,8 +74,9 @@ level of the strip in [0042](0042-draggable-fixed-scale-tide-chart.md) and
 
 - During a zoom gesture the strip's `scaleX` stretches the moons into ovals
   until the settle redraw. This is the same trade-off as the axis text.
-- Perigee minutes can be off by up to about 35 minutes in the worst case, which
-  rarely moves the "P" to another day.
+- Perigee minutes can be off by up to about 35 minutes in the worst case
+  (Meeus ch. 50; measured error was under a minute for Nov 2026 to Jan 2027),
+  which rarely moves the "P" to another day.
 - The card has no keyboard way to open it. Screen readers get the `aria-label`.
 - No new dependency, no backend change, no schema change.
 
