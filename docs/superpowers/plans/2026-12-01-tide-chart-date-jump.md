@@ -17,7 +17,7 @@
 - Target time = station-local noon (12:00 station wall clock) of the picked day (decision 0011).
 - Picker range: station-local day of `now - PAN_LIMIT_MS` to that of `now + PAN_LIMIT_MS` (`PAN_LIMIT_MS = 365 days`, `web/src/utils/chartScale.ts`).
 - Zoom level is unchanged by a jump. A jump ends following; "Now" restores it.
-- Button: icon-only, `aria-label="Jump to date"`, always visible, left of "Now".
+- Button: icon-only, `aria-label="Jump to date"`, always visible, pinned at the right edge with "Now" appearing to its left (changed from "left of Now" after the final review).
 - Run from `web/`: `npm run lint`, `npm test`, and `npm run build` (imports change) before each commit that touches code.
 - Commit messages end with the session's Co-Authored-By / Claude-Session lines.
 
