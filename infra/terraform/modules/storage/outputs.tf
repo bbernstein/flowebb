@@ -1,3 +1,8 @@
+output "frontend_bucket_name" {
+  description = "Name of the frontend S3 bucket"
+  value       = aws_s3_bucket.frontend.bucket
+}
+
 output "frontend_bucket_domain" {
   description = "Domain name of the frontend S3 bucket"
   value       = aws_s3_bucket.frontend.bucket_regional_domain_name

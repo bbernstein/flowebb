@@ -194,7 +194,7 @@ jobs:
 
   www-test:
     needs: changes
-    # Also runs on infra changes: the apex-redirect function test lives in infra/.
+    # Also runs on infra changes: the Terraform node tests (apex redirect, prod outputs) live in infra/.
     if: >-
       github.event_name == 'workflow_dispatch' ||
       needs.changes.outputs.www == 'true' ||
@@ -224,8 +224,8 @@ jobs:
         working-directory: www
         run: npm test
 
-      - name: Test apex redirect function
-        run: node --test 'infra/terraform/modules/www_site/*.test.mjs'
+      - name: Test Terraform files (apex redirect function, prod outputs)
+        run: node --test 'infra/terraform/**/*.test.mjs'
 
   firmware-test:
     needs: changes

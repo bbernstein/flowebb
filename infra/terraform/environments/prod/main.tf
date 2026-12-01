@@ -19,7 +19,7 @@ terraform {
 
 output "frontend_deployment_details" {
   value = {
-    frontend_bucket_name       = module.storage.frontend_bucket_domain
+    frontend_bucket_name       = module.storage.frontend_bucket_name
     cloudfront_distribution_id = module.edge_networking.cloudfront_distribution_id
   }
 }
