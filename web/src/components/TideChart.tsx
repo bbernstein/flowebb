@@ -206,6 +206,7 @@ export default function TideChart() {
             chart.xAxis[0]?.removePlotLine('custom-crosshair');
         },
         onFollowingChange: () => {},
+        onZoomStart: () => {},
     };
     const { controller } = useChartPan(viewportRef, station, callbacks);
     controllerRef.current = controller;

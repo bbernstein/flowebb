@@ -1,5 +1,13 @@
 import { clampCenter, MS_PER_DAY, MS_PER_HOUR, pxToMs } from '@/utils/chartScale';
 import {
+    centerForAnchor,
+    clampScale,
+    MAX_PX_PER_HOUR,
+    timeAtX,
+    wheelZoomFactor,
+    zoomAround,
+} from '@/utils/chartZoom';
+import {
     estimateVelocity,
     predictStopDistance,
     PriorGlide,
@@ -15,6 +23,8 @@ export const RECENTER_ANIM_MS = 400;
 export const RECENTER_JUMP_THRESHOLD_MS = MS_PER_DAY;
 export const RECENTER_JUMP_TO_MS = 6 * MS_PER_HOUR;
 export const WHEEL_SETTLE_MS = 150;
+/** Scale factor per +/- key press. */
+export const KEY_ZOOM_FACTOR = 1.5;
 
 /** Time sources. Wall time is for "now" and clamping; frame time is for samples and steps. */
 export interface PanClock {
@@ -33,6 +43,8 @@ export interface PanCallbacks {
     onGlideTarget(stopCenter: number): void;
     onDragStart(): void;
     onFollowingChange(following: boolean): void;
+    /** A zoom gesture began (pinch, Safari gesture, or the first event of a ctrl/meta-wheel burst). Its end is reported by onSettle. */
+    onZoomStart(): void;
 }
 
 export interface WheelMods {
@@ -41,14 +53,16 @@ export interface WheelMods {
     meta: boolean;
 }
 
-type Mode = 'idle' | 'pressed' | 'dragging' | 'gliding' | 'animating';
+type Mode = 'idle' | 'pressed' | 'dragging' | 'gliding' | 'animating' | 'zooming';
 
 const easeOutCubic = (p: number): number => 1 - (1 - p) ** 3;
 
 /**
  * DOM-free movement model for the tide chart: drag, momentum glide with
  * accelerating flicks, horizontal wheel, arrow and Home keys, recenter on now,
- * and following now. A finger moving right moves the center back in time.
+ * following now, and zoom (pinch, ctrl/meta wheel, +/- keys). A finger moving
+ * right moves the center back in time. Pixel distances convert to time at the
+ * live scale (px/hour).
  */
 export class PanController {
     private _center: number;
@@ -56,6 +70,14 @@ export class PanController {
     private mode: Mode = 'idle';
     private frameId: number | null = null;
     private settleTimer: ReturnType<typeof setTimeout> | null = null;
+
+    // Zoom state. Width 0 (unset) pins the scale at the maximum.
+    private _scale = MAX_PX_PER_HOUR;
+    private viewportWidth = 0;
+    private zoomStartScale = MAX_PX_PER_HOUR;
+    private zoomAnchorTime = 0;
+    /** The current 'zooming' mode is a ctrl/meta-wheel burst (not a pinch). */
+    private wheelZooming = false;
 
     // Pointer state.
     private downX = 0;
@@ -92,6 +114,52 @@ export class PanController {
         return this._following;
     }
 
+    /** Live scale in px/hour. */
+    get scale(): number {
+        return this._scale;
+    }
+
+    /** True during a pinch, Safari gesture, or ctrl/meta-wheel zoom burst. */
+    isZooming(): boolean {
+        return this.mode === 'zooming';
+    }
+
+    /** Stores the viewport width and re-clamps the scale; settles if it changed while idle. */
+    setViewportWidth(width: number): void {
+        this.viewportWidth = width;
+        const next = clampScale(this._scale, width);
+        if (next === this._scale) return;
+        this._scale = next;
+        if (this.mode === 'idle' && this.settleTimer === null) this.cb.onSettle(this._center);
+    }
+
+    /** Begins a pinch or gesture zoom anchored at viewport x. Cancels motion without momentum. */
+    zoomStart(anchorX: number): void {
+        this.stopMotion();
+        this.resetPointer();
+        this.zoomStartScale = this._scale;
+        this.zoomAnchorTime = timeAtX(this._center, anchorX, this.viewportWidth, this._scale);
+        this.mode = 'zooming';
+        this.cb.onZoomStart();
+    }
+
+    /** Scales by `factor` relative to the gesture start, keeping the anchored time under anchorX. */
+    zoomUpdate(factor: number, anchorX: number): void {
+        if (this.mode !== 'zooming' || this.wheelZooming) return;
+        this._scale = clampScale(this.zoomStartScale * factor, this.viewportWidth);
+        const before = this._center;
+        this.setCenter(
+            centerForAnchor(this.zoomAnchorTime, anchorX, this.viewportWidth, this._scale),
+        );
+        this.endFollowingUnlessCentered(anchorX, before);
+    }
+
+    zoomEnd(): void {
+        if (this.mode !== 'zooming' || this.wheelZooming) return;
+        this.mode = 'idle';
+        this.cb.onSettle(this._center);
+    }
+
     /** True from the drag-threshold crossing until pointer up or cancel. */
     isDragging(): boolean {
         return this.mode === 'dragging';
@@ -124,7 +192,7 @@ export class PanController {
             this.cb.onDragStart();
             this.setFollowing(false);
         }
-        this.setCenter(this.downCenter - pxToMs(x - this.downX));
+        this.setCenter(this.downCenter - pxToMs(x - this.downX, this._scale));
         return true;
     }
 
@@ -144,7 +212,9 @@ export class PanController {
             this.cb.onSettle(this._center);
             return;
         }
-        this.cb.onGlideTarget(this.clamp(this._center - pxToMs(predictStopDistance(v))));
+        this.cb.onGlideTarget(
+            this.clamp(this._center - pxToMs(predictStopDistance(v), this._scale)),
+        );
         this.mode = 'gliding';
         this.velocity = v;
         this.lastStepAt = now;
@@ -162,9 +232,15 @@ export class PanController {
         }
     }
 
-    /** Returns true when consumed, so the caller should call preventDefault. */
-    wheel(deltaX: number, deltaY: number, mods: WheelMods): boolean {
-        if (mods.ctrl || mods.meta) return false;
+    /**
+     * Returns true when consumed, so the caller should call preventDefault.
+     * Ctrl/meta wheel zooms around anchorX (default: the viewport center).
+     */
+    wheel(deltaX: number, deltaY: number, mods: WheelMods, anchorX?: number): boolean {
+        if (mods.ctrl || mods.meta) {
+            this.wheelZoom(deltaY, anchorX ?? this.viewportWidth / 2);
+            return true;
+        }
         let delta: number;
         if (mods.shift) {
             delta = deltaY !== 0 ? deltaY : deltaX;
@@ -176,7 +252,7 @@ export class PanController {
         if (this.mode === 'pressed' || this.mode === 'dragging') return true;
         this.stopMotion();
         this.setFollowing(false);
-        this.setCenter(this._center + pxToMs(delta));
+        this.setCenter(this._center + pxToMs(delta, this._scale));
         this.settleTimer = setTimeout(() => {
             this.settleTimer = null;
             this.cb.onSettle(this._center);
@@ -190,10 +266,19 @@ export class PanController {
             this.recenter();
             return true;
         }
+        const zoomIn = key === '+' || key === '=';
+        const zoomOut = key === '-' || key === '_';
+        if (zoomIn || zoomOut) {
+            if (this.mode !== 'pressed' && this.mode !== 'dragging') {
+                this.keyZoom(zoomIn ? KEY_ZOOM_FACTOR : 1 / KEY_ZOOM_FACTOR);
+            }
+            return true;
+        }
         if (key !== 'ArrowLeft' && key !== 'ArrowRight') return false;
         if (this.mode === 'pressed' || this.mode === 'dragging') return true;
         const base = this.mode === 'animating' && this.animIsKey ? this.animTo : this._center;
-        const target = base + (key === 'ArrowRight' ? KEY_PAN_MS : -KEY_PAN_MS);
+        const step = KEY_PAN_MS * this.zoomOutRatio();
+        const target = base + (key === 'ArrowRight' ? step : -step);
         this.setFollowing(false);
         this.animate(target, KEY_ANIM_MS, true);
         return true;
@@ -205,8 +290,9 @@ export class PanController {
         this.stopMotion();
         this.resetPointer();
         const offset = this._center - now;
-        if (Math.abs(offset) > RECENTER_JUMP_THRESHOLD_MS) {
-            this.setCenter(now + Math.sign(offset) * RECENTER_JUMP_TO_MS);
+        const ratio = this.zoomOutRatio();
+        if (Math.abs(offset) > RECENTER_JUMP_THRESHOLD_MS * ratio) {
+            this.setCenter(now + Math.sign(offset) * RECENTER_JUMP_TO_MS * ratio);
         }
         this.setFollowing(true);
         this.animate(now, RECENTER_ANIM_MS, false);
@@ -235,7 +321,7 @@ export class PanController {
         if (dt > 0) {
             const step = stepGlide(this.velocity, dt);
             this.velocity = step.velocity;
-            const wanted = this._center - pxToMs(step.dx);
+            const wanted = this._center - pxToMs(step.dx, this._scale);
             const hitBound = this.setCenter(wanted) !== wanted;
             done = step.done || hitBound;
         }
@@ -274,6 +360,54 @@ export class PanController {
         this.frameId = this.clock.requestFrame(this.animStep);
     }
 
+    /** One ctrl/meta-wheel event: starts a burst if needed, zooms, and restarts the settle timer. */
+    private wheelZoom(deltaY: number, anchorX: number): void {
+        if (this.mode === 'pressed' || this.mode === 'dragging') return;
+        if (deltaY === 0) return;
+        if (!this.wheelZooming) {
+            this.stopMotion();
+            this.mode = 'zooming';
+            this.wheelZooming = true;
+            this.cb.onZoomStart();
+        }
+        const before = this._center;
+        this.applyScale(this._scale * wheelZoomFactor(deltaY), anchorX);
+        this.endFollowingUnlessCentered(anchorX, before);
+        if (this.settleTimer !== null) clearTimeout(this.settleTimer);
+        this.settleTimer = setTimeout(() => {
+            this.settleTimer = null;
+            this.mode = 'idle';
+            this.wheelZooming = false;
+            this.cb.onSettle(this._center);
+        }, WHEEL_SETTLE_MS);
+    }
+
+    /** A +/- key: zooms around the viewport center at once and settles. Following is kept. */
+    private keyZoom(factor: number): void {
+        this.stopMotion();
+        this.applyScale(this._scale * factor, this.viewportWidth / 2);
+        this.cb.onSettle(this._center);
+    }
+
+    /** Clamps and stores a new scale, keeping the time under anchorX fixed. */
+    private applyScale(wanted: number, anchorX: number): void {
+        const old = this._scale;
+        this._scale = clampScale(wanted, this.viewportWidth);
+        this.setCenter(zoomAround(this._center, anchorX, this.viewportWidth, old, this._scale));
+    }
+
+    /** A zoom anchored off-center, or one that moved the center, ends following. */
+    private endFollowingUnlessCentered(anchorX: number, centerBefore: number): void {
+        if (Math.abs(anchorX - this.viewportWidth / 2) > 0.5 || this._center !== centerBefore) {
+            this.setFollowing(false);
+        }
+    }
+
+    /** How many times more time a pixel covers than at the default scale. */
+    private zoomOutRatio(): number {
+        return MAX_PX_PER_HOUR / this._scale;
+    }
+
     /** A press that never became a drag. Settles only if it interrupted movement. */
     private endPress(): void {
         const interrupted = this.interrupted;
@@ -281,7 +415,7 @@ export class PanController {
         if (interrupted) this.cb.onSettle(this._center);
     }
 
-    /** Stops a glide, animation, or pending wheel settle without settling. */
+    /** Stops a glide, animation, zoom, or pending wheel settle without settling. */
     private stopMotion(): void {
         if (this.frameId !== null) {
             this.clock.cancelFrame(this.frameId);
@@ -291,7 +425,10 @@ export class PanController {
             clearTimeout(this.settleTimer);
             this.settleTimer = null;
         }
-        if (this.mode === 'gliding' || this.mode === 'animating') this.mode = 'idle';
+        if (this.mode === 'gliding' || this.mode === 'animating' || this.mode === 'zooming') {
+            this.mode = 'idle';
+        }
+        this.wheelZooming = false;
         this.velocity = 0;
     }
 

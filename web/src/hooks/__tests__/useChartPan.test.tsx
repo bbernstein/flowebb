@@ -25,6 +25,7 @@ const makeCallbacks = (): jest.Mocked<PanCallbacks> => ({
     onGlideTarget: jest.fn(),
     onDragStart: jest.fn(),
     onFollowingChange: jest.fn(),
+    onZoomStart: jest.fn(),
 });
 
 let latest: { controller: PanController; following: boolean } | null = null;
@@ -131,7 +132,7 @@ describe('useChartPan', () => {
         expect(fireEvent.wheel(el, { deltaX: 30, deltaY: 0 })).toBe(false);
         expect(cb.onMove).toHaveBeenLastCalledWith(NOW + 2 * MS_PER_HOUR);
         expect(fireEvent.wheel(el, { deltaX: 0, deltaY: 30 })).toBe(true);
-        expect(fireEvent.wheel(el, { deltaX: 30, ctrlKey: true })).toBe(true);
+        expect(fireEvent.wheel(el, { deltaX: 30, ctrlKey: true })).toBe(false); // consumed for zoom
         // Line-mode deltas (Firefox) are scaled to pixels.
         cb.onMove.mockClear();
         fireEvent.wheel(el, { deltaX: 1, deltaMode: 1 });

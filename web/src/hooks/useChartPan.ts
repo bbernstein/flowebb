@@ -132,6 +132,7 @@ export function useChartPan(
             onSettle: (c) => cbRef.current.onSettle(c),
             onGlideTarget: (c) => cbRef.current.onGlideTarget(c),
             onDragStart: () => cbRef.current.onDragStart(),
+            onZoomStart: () => cbRef.current.onZoomStart(),
             onFollowingChange: (f) => {
                 setFollowing(f);
                 cbRef.current.onFollowingChange(f);

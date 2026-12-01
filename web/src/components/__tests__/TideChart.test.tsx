@@ -222,8 +222,9 @@ describe('TideChart', () => {
         expect(verticalNotPrevented).toBe(true);
         expect(transformX()).toBeCloseTo(x0);
 
-        const ctrlNotPrevented = fireEvent.wheel(vp, { deltaX: 60, deltaY: 0, ctrlKey: true });
-        expect(ctrlNotPrevented).toBe(true);
+        // Consumed for zoom.
+        const ctrlZoomNotPrevented = fireEvent.wheel(vp, { deltaX: 60, deltaY: 0, ctrlKey: true });
+        expect(ctrlZoomNotPrevented).toBe(false);
         expect(transformX()).toBeCloseTo(x0);
 
         const horizontalNotPrevented = fireEvent.wheel(vp, { deltaX: 60, deltaY: 0 });
