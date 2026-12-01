@@ -5,7 +5,9 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
+	"strings"
 	"testing"
 
 	"github.com/aws/aws-lambda-go/events"
@@ -274,4 +276,86 @@ func TestHandler_CachesParsedQueries(t *testing.T) {
 	doc, ok := handler.queryCache.Get(ctx, query)
 	require.True(t, ok, "served query must be cached")
 	assert.NotNil(t, doc)
+}
+
+func serveQuery(t *testing.T, h *Handler, query string) events.APIGatewayProxyResponse {
+	t.Helper()
+	body, err := json.Marshal(map[string]string{"query": query})
+	require.NoError(t, err)
+	response, err := h.HandleRequest(context.Background(), events.APIGatewayProxyRequest{
+		Body:       string(body),
+		HTTPMethod: "POST",
+	})
+	require.NoError(t, err)
+	return response
+}
+
+func TestHandler_RejectsOversizedBody(t *testing.T) {
+	h := NewHandler(&Resolver{}, nil)
+	query := "query{__typename}" + strings.Repeat(" ", maxRequestBodyBytes)
+	body, err := json.Marshal(map[string]string{"query": query})
+	require.NoError(t, err)
+	require.Greater(t, len(body), maxRequestBodyBytes)
+
+	response, err := h.HandleRequest(context.Background(), events.APIGatewayProxyRequest{
+		Body:       string(body),
+		HTTPMethod: "POST",
+	})
+	require.NoError(t, err)
+	assert.Equal(t, http.StatusRequestEntityTooLarge, response.StatusCode)
+	assert.Equal(t, "application/json", response.Headers["Content-Type"])
+	assert.JSONEq(t, fmt.Sprintf(`{"errors":[{"message":"request body too large (max %d bytes)"}]}`, maxRequestBodyBytes), response.Body)
+
+	_, ok := h.queryCache.Get(context.Background(), query)
+	assert.False(t, ok, "rejected query must not be cached")
+}
+
+func TestHandler_AcceptsBodyAtLimit(t *testing.T) {
+	h := NewHandler(&Resolver{}, nil)
+	prefix := `{"query":"query{__typename}","pad":"`
+	suffix := `"}`
+	body := prefix + strings.Repeat("x", maxRequestBodyBytes-len(prefix)-len(suffix)) + suffix
+	require.Len(t, body, maxRequestBodyBytes)
+
+	response, err := h.HandleRequest(context.Background(), events.APIGatewayProxyRequest{
+		Body:       body,
+		HTTPMethod: "POST",
+	})
+	require.NoError(t, err)
+	assert.Equal(t, http.StatusOK, response.StatusCode)
+	assert.Contains(t, response.Body, `"__typename"`)
+}
+
+func TestHandler_IntrospectionQueryFitsBodyLimit(t *testing.T) {
+	h := NewHandler(&Resolver{}, nil)
+	query := `query IntrospectionQuery {
+  __schema {
+    queryType { name }
+    mutationType { name }
+    subscriptionType { name }
+    types { ...FullType }
+    directives { name description locations args { ...InputValue } }
+  }
+}
+fragment FullType on __Type {
+  kind name description
+  fields(includeDeprecated: true) { name description args { ...InputValue } type { ...TypeRef } isDeprecated deprecationReason }
+  inputFields { ...InputValue }
+  interfaces { ...TypeRef }
+  enumValues(includeDeprecated: true) { name description isDeprecated deprecationReason }
+  possibleTypes { ...TypeRef }
+}
+fragment InputValue on __InputValue { name description type { ...TypeRef } defaultValue }
+fragment TypeRef on __Type {
+  kind name
+  ofType { kind name ofType { kind name ofType { kind name ofType { kind name ofType { kind name ofType { kind name ofType { kind name } } } } } } }
+}`
+	body, err := json.Marshal(map[string]string{"query": query})
+	require.NoError(t, err)
+	assert.Less(t, len(body), maxRequestBodyBytes)
+
+	response := serveQuery(t, h, query)
+	assert.Equal(t, 200, response.StatusCode)
+	assert.NotContains(t, response.Body, `"errors"`)
+	assert.Contains(t, response.Body, `"__schema"`)
 }

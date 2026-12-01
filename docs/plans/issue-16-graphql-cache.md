@@ -1,6 +1,6 @@
 # Issue #16: remove the unused GraphQLCache, use gqlgen's built-in query cache
 
-Status: in progress on branch `backend/16-remove-graphql-cache`.
+Status: Done on branch `backend/16-remove-graphql-cache`, PR pending.
 
 ## Decision (owner, 2026-11-30)
 
@@ -32,6 +32,11 @@ Why:
 - In `graph/handler.go`, add `srv.SetQueryCache(lru.New[*ast.QueryDocument](queryCacheSize))`
   with `queryCacheSize = 100` (a constant, not an env var). Add a test showing
   that a served query lands in the cache.
+- In `HandleRequest`, reject bodies over `maxRequestBodyBytes` (16 KiB) with 413
+  and a JSON error before parsing, so the shared query cache cannot retain
+  unbounded AST memory. Owner chose the body cap on 2026-11-30 (gqlgen v0.17.64
+  ignores `SetParserTokenLimit` errors). Test the 413, the exact-limit case, and
+  that introspection fits.
 - Lint, `go test -race ./...`, coverage ≥80%.
 
 ### Task 2: infra/

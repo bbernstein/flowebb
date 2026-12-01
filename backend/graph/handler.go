@@ -3,6 +3,7 @@ package graph
 import (
 	"bytes"
 	"context"
+	"fmt"
 	"github.com/99designs/gqlgen/graphql"
 	"github.com/99designs/gqlgen/graphql/handler"
 	"github.com/99designs/gqlgen/graphql/handler/extension"
@@ -18,12 +19,20 @@ import (
 // queryCacheSize is the number of parsed GraphQL queries kept in memory.
 const queryCacheSize = 100
 
+// maxRequestBodyBytes caps the request body before any parsing. The shared
+// query cache keeps every validated parsed query, and a valid 1 MiB query
+// leaves about 12 MiB of AST in memory. Capping the body bounds the cache at
+// roughly 100 x ~200 KB, which a 256 MB Lambda can hold. Real queries are under
+// 2 KiB and full introspection is about 3 KiB.
+const maxRequestBodyBytes = 16 * 1024
+
 type RequestCreator func(ctx context.Context, method, url string, body *bytes.Buffer) (*http.Request, error)
 
 type Handler struct {
 	srv            *handler.Server
 	requestCreator RequestCreator
-	queryCache     graphql.Cache[*ast.QueryDocument]
+	// queryCache is kept so tests can inspect the cache.
+	queryCache graphql.Cache[*ast.QueryDocument]
 }
 
 func defaultRequestCreator(ctx context.Context, method, url string, body *bytes.Buffer) (*http.Request, error) {
@@ -76,6 +85,14 @@ func (h *Handler) HandleRequest(ctx context.Context, event events.APIGatewayProx
 		return events.APIGatewayProxyResponse{
 			StatusCode: http.StatusMethodNotAllowed,
 			Body:       "Only POST method is allowed",
+		}, nil
+	}
+
+	if len(event.Body) > maxRequestBodyBytes {
+		return events.APIGatewayProxyResponse{
+			StatusCode: http.StatusRequestEntityTooLarge,
+			Headers:    map[string]string{"Content-Type": "application/json"},
+			Body:       fmt.Sprintf(`{"errors":[{"message":"request body too large (max %d bytes)"}]}`, maxRequestBodyBytes),
 		}, nil
 	}
 
