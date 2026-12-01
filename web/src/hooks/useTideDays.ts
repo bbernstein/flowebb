@@ -3,7 +3,12 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useApolloClient } from '@apollo/client';
 import { TIDE_QUERY, TideData } from '@/context/TideContext';
-import { buildOffsetLookup, OffsetLookup } from '@/utils/dateTime';
+import {
+    lookupFromSortedEntries,
+    OffsetEntry,
+    OffsetLookup,
+    offsetEntriesOf,
+} from '@/utils/dateTime';
 import {
     DayData,
     DayStatus,
@@ -19,6 +24,32 @@ import {
 
 export const RETRY_DELAY_MS = 10_000;
 
+export interface HeightExtent {
+    min: number;
+    max: number;
+}
+
+/** Derived per day when it is merged, so a change never rescans the whole cache. */
+interface DayMeta {
+    /** Offset entries for the day's points, sorted by time. */
+    entries: OffsetEntry[];
+    /** Prediction height range, or null for a day with no predictions. */
+    extent: HeightExtent | null;
+}
+
+const metaOf = (day: DayData): DayMeta => {
+    let min = Infinity;
+    let max = -Infinity;
+    for (const p of day.predictions) {
+        if (p.height < min) min = p.height;
+        if (p.height > max) max = p.height;
+    }
+    return {
+        entries: offsetEntriesOf([...day.predictions, ...day.extremes]),
+        extent: day.predictions.length > 0 ? { min, max } : null,
+    };
+};
+
 export interface TideDays {
     /** Increments whenever days or status change. */
     version: number;
@@ -29,7 +60,8 @@ export interface TideDays {
     ensureRange(startTime: number, endTime: number): void;
     /** Merged, sorted points within [startTime, endTime]. */
     pointsBetween(startTime: number, endTime: number): DayData;
-    allHeights(): number[];
+    /** Lowest and highest cached prediction height, or null when there are none. */
+    heightExtent(): HeightExtent | null;
 }
 
 /**
@@ -43,6 +75,7 @@ export function useTideDays(stationId: string | null, rawSeed: TideData | null):
     const [version, setVersion] = useState(0);
 
     const daysRef = useRef(new Map<string, DayData>());
+    const metaRef = useRef(new Map<string, DayMeta>());
     const statusRef = useRef(new Map<string, DayStatus>());
     const errorAtRef = useRef(new Map<string, number>());
     const stationRef = useRef<string | null>(stationId);
@@ -58,6 +91,7 @@ export function useTideDays(stationId: string | null, rawSeed: TideData | null):
     if (stationRef.current !== stationId) {
         stationRef.current = stationId;
         daysRef.current.clear();
+        metaRef.current.clear();
         statusRef.current.clear();
         errorAtRef.current.clear();
         dataVersionRef.current++;
@@ -78,7 +112,9 @@ export function useTideDays(stationId: string | null, rawSeed: TideData | null):
     const mergeInto = useCallback((split: Map<string, DayData>) => {
         dataVersionRef.current++;
         for (const [key, day] of split) {
-            daysRef.current.set(key, mergeDay(daysRef.current.get(key), day));
+            const merged = mergeDay(daysRef.current.get(key), day);
+            daysRef.current.set(key, merged);
+            metaRef.current.set(key, metaOf(merged));
         }
     }, []);
 
@@ -94,16 +130,17 @@ export function useTideDays(stationId: string | null, rawSeed: TideData | null):
     }, [seed, mergeInto, bump]);
 
     seedOffsetRef.current = seed?.timeZoneOffsetSeconds ?? 0;
-    // Stable identity; rebuilds its lookup lazily when the cache has changed.
+    // Stable identity; rebuilds its lookup lazily when the cache has changed,
+    // from the per-day entries in day order (days never overlap in time).
     const offsetAt = useCallback<OffsetLookup>((t) => {
         if (lookupRef.current.dataVersion !== dataVersionRef.current) {
-            const points: Array<{ timestamp: number; localTime: string }> = [];
-            for (const day of daysRef.current.values()) {
-                points.push(...day.predictions, ...day.extremes);
+            const entries: OffsetEntry[] = [];
+            for (const key of [...metaRef.current.keys()].sort()) {
+                for (const e of metaRef.current.get(key)!.entries) entries.push(e);
             }
             lookupRef.current = {
                 dataVersion: dataVersionRef.current,
-                lookup: buildOffsetLookup(points, seedOffsetRef.current),
+                lookup: lookupFromSortedEntries(entries, seedOffsetRef.current),
             };
         }
         return lookupRef.current.lookup(t);
@@ -184,12 +221,15 @@ export function useTideDays(stationId: string | null, rawSeed: TideData | null):
         [offsetAt],
     );
 
-    const allHeights = useCallback((): number[] => {
-        const heights: number[] = [];
-        for (const day of daysRef.current.values()) {
-            for (const p of day.predictions) heights.push(p.height);
+    const heightExtent = useCallback((): HeightExtent | null => {
+        let extent: HeightExtent | null = null;
+        for (const { extent: day } of metaRef.current.values()) {
+            if (!day) continue;
+            extent = extent
+                ? { min: Math.min(extent.min, day.min), max: Math.max(extent.max, day.max) }
+                : { ...day };
         }
-        return heights;
+        return extent;
     }, []);
 
     return {
@@ -198,6 +238,6 @@ export function useTideDays(stationId: string | null, rawSeed: TideData | null):
         offsetAt,
         ensureRange,
         pointsBetween,
-        allHeights,
+        heightExtent,
     };
 }

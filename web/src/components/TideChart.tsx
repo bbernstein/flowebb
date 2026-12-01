@@ -10,7 +10,12 @@ import { useTideDays } from '@/hooks/useTideDays';
 import { useChartPan } from '@/hooks/useChartPan';
 import { useElementWidth } from '@/hooks/useElementWidth';
 import YAxisOverlay from '@/components/YAxisOverlay';
-import { buildStripOptions, CHART_HEIGHT } from '@/components/tideChartOptions';
+import {
+    buildStripOptions,
+    CHART_HEIGHT,
+    NOW_LINE_ID,
+    nowPlotLine,
+} from '@/components/tideChartOptions';
 import {
     computeYRange,
     MS_PER_DAY,
@@ -80,7 +85,7 @@ interface WindowDay {
 export default function TideChart() {
     const { tideData } = useTideContext();
     const station = tideData?.nearestStation ?? null;
-    const { version, status, offsetAt, ensureRange, pointsBetween, allHeights } = useTideDays(
+    const { version, status, offsetAt, ensureRange, pointsBetween, heightExtent } = useTideDays(
         station,
         tideData,
     );
@@ -101,9 +106,18 @@ export default function TideChart() {
     const [win, setWin] = useState<RenderWindow>(() =>
         renderWindowFor(Date.now(), offsetAt, widthRef.current),
     );
-    const [yRange, setYRange] = useState<YRange | null>(null);
+    const [storedYRange, setYRange] = useState<YRange | null>(null);
     const [showNow, setShowNow] = useState(false);
     const [now, setNow] = useState(() => Date.now());
+    const nowRef = useRef(now);
+    nowRef.current = now;
+
+    // The range from the context's seed, so the first render (and the first
+    // after a station change) can draw before the cache effect runs.
+    const seedYRange = useMemo(
+        () => computeYRange(null, (tideData?.predictions ?? []).map((p) => p.height)),
+        [tideData],
+    );
 
     // A new station starts over: fresh y-range and window, centered on now.
     // useChartPan recreates the controller for the same render (resetKey).
@@ -128,6 +142,11 @@ export default function TideChart() {
         if (!strip || !controller) return;
         const x = stripTranslateX(committedWinRef.current.startTime, controller.center, widthRef.current);
         strip.style.transform = `translate3d(${x}px,0,0)`;
+        // Highcharts caches the container's page position for hover and tap
+        // hit-testing and only clears it on reflow (off here), mouseenter or
+        // mouseleave, or a parent scroll; a transform changes none of those.
+        const pointer = chartRef.current?.chart?.pointer as { chartPosition?: unknown } | undefined;
+        if (pointer) delete pointer.chartPosition;
     }, []);
 
     const prefetchAround = useCallback(
@@ -192,6 +211,7 @@ export default function TideChart() {
     const { controller } = useChartPan(viewportRef, station, callbacks);
     controllerRef.current = controller;
 
+    const yRange = storedYRange ?? seedYRange;
     const ready = tideData !== null && yRange !== null;
 
     // A new controller emits nothing when created, and a redraw for a new
@@ -211,12 +231,15 @@ export default function TideChart() {
     }, [controller, width, prefetchAround]);
 
     // The range only grows for a station; keep the same object when unchanged.
+    // It starts from the seed range the first render drew with.
     useEffect(() => {
-        setYRange((prev) => {
-            const next = computeYRange(prev, allHeights());
+        const extent = heightExtent();
+        setYRange((stored) => {
+            const prev = stored ?? seedYRange;
+            const next = computeYRange(prev, extent ? [extent.min, extent.max] : []);
             return prev && next && prev.min === next.min && prev.max === next.max ? prev : next;
         });
-    }, [version, allHeights]);
+    }, [version, heightExtent, seedYRange]);
 
     useEffect(() => {
         const timer = setInterval(() => {
@@ -262,13 +285,33 @@ export default function TideChart() {
 
     const isDragging = useCallback(() => controllerRef.current?.isDragging() ?? false, []);
 
+    // `now` is read from a ref: the minute tick moves only the Now line
+    // (below), so it never rebuilds the options and their 2-3k points.
     const options = useMemo(
         () =>
             yRange
-                ? buildStripOptions({ data, window: win, yRange, offsetAt, now, dayStarts, isDragging })
+                ? buildStripOptions({
+                      data,
+                      window: win,
+                      yRange,
+                      offsetAt,
+                      now: nowRef.current,
+                      dayStarts,
+                      isDragging,
+                  })
                 : null,
-        [data, win, yRange, offsetAt, now, dayStarts, isDragging],
+        [data, win, yRange, offsetAt, dayStarts, isDragging],
     );
+
+    // Move the Now line each minute, and put it back at the current time after
+    // any options rebuild (HighchartsReact applies those in a layout effect,
+    // so this runs after chart.update).
+    useEffect(() => {
+        const axis = chartRef.current?.chart?.xAxis?.[0];
+        if (!axis || !options) return;
+        axis.removePlotLine(NOW_LINE_ID);
+        axis.addPlotLine(nowPlotLine(now));
+    }, [now, options]);
 
     if (!tideData || !yRange || !options) return null;
 
@@ -287,7 +330,7 @@ export default function TideChart() {
                     position: 'relative',
                     overflow: 'hidden',
                     height: CHART_HEIGHT,
-                    touchAction: 'pan-y',
+                    touchAction: 'pan-y pinch-zoom',
                     cursor: 'grab',
                     userSelect: 'none',
                     WebkitUserSelect: 'none',

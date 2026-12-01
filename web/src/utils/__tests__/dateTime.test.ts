@@ -9,7 +9,9 @@ import {
     formatTime,
     getStationDayBounds,
     offsetFromLocalTime,
-    buildOffsetLookup
+    buildOffsetLookup,
+    lookupFromSortedEntries,
+    offsetEntriesOf
 } from '../dateTime';
 
 describe('datetime utilities', () => {
@@ -202,6 +204,38 @@ describe('datetime utilities', () => {
         it('returns the fallback when there are no usable points', () => {
             expect(buildOffsetLookup([], -18000)(0)).toBe(-18000);
             expect(buildOffsetLookup([{ timestamp: 0, localTime: 'x' }], -18000)(0)).toBe(-18000);
+        });
+    });
+
+    describe('offsetEntriesOf and lookupFromSortedEntries', () => {
+        const ts = (iso: string) => new Date(iso).getTime();
+        const pts = [
+            { timestamp: ts('2027-03-14T07:00:00Z'), localTime: '2027-03-14T03:00:00' },
+            { timestamp: ts('2027-03-14T06:54:00Z'), localTime: '2027-03-14T01:54:00' },
+            { timestamp: ts('2027-03-14T07:06:00Z'), localTime: 'bad' }, // skipped
+        ];
+
+        it('parses usable points into entries sorted by time', () => {
+            expect(offsetEntriesOf(pts)).toEqual([
+                { t: ts('2027-03-14T06:54:00Z'), off: -18000 },
+                { t: ts('2027-03-14T07:00:00Z'), off: -14400 },
+            ]);
+            expect(offsetEntriesOf([])).toEqual([]);
+        });
+
+        it('looks up sorted entries exactly as buildOffsetLookup does', () => {
+            const fromEntries = lookupFromSortedEntries(offsetEntriesOf(pts), -99);
+            const built = buildOffsetLookup(pts, -99);
+            for (const iso of [
+                '2027-03-14T00:00:00Z',
+                '2027-03-14T06:54:00Z',
+                '2027-03-14T06:57:00Z',
+                '2027-03-14T06:58:00Z',
+                '2027-03-15T00:00:00Z',
+            ]) {
+                expect(fromEntries(ts(iso))).toBe(built(ts(iso)));
+            }
+            expect(lookupFromSortedEntries([], -18000)(0)).toBe(-18000);
         });
     });
 

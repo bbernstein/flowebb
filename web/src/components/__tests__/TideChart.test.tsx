@@ -15,7 +15,8 @@ const mockCapture: { options: any; mounts: number; renders: number } = {
 };
 const mockChart = {
     tooltip: { hide: jest.fn() },
-    xAxis: [{ removePlotLine: jest.fn() }],
+    xAxis: [{ removePlotLine: jest.fn(), addPlotLine: jest.fn() }],
+    pointer: {} as { chartPosition?: unknown },
 };
 let mockTideData: TideData | null = null;
 
@@ -168,6 +169,8 @@ describe('TideChart', () => {
         mockEnsureCalls.length = 0;
         mockChart.tooltip.hide.mockClear();
         mockChart.xAxis[0].removePlotLine.mockClear();
+        mockChart.xAxis[0].addPlotLine.mockClear();
+        delete mockChart.pointer.chartPosition;
         mockTideData = makeSeed('A');
         query = jest.fn((opts: { variables: Vars }) => Promise.resolve(responseFor(opts.variables)));
         client = { query } as unknown as ApolloClient<unknown>;
@@ -428,13 +431,114 @@ describe('TideChart', () => {
         render(ui());
         await flush();
         const x0 = transformX();
+        const options = mockCapture.options;
+        const renders = mockCapture.renders;
         act(() => {
             jest.advanceTimersByTime(60_000);
         });
         await flush();
-        expect(mockCapture.options.xAxis.plotLines[0].value).toBe(NOW + 60_000);
+        // The tick moves only the Now plot line: no options rebuild, no chart.update.
+        expect(mockCapture.options).toBe(options);
+        expect(mockCapture.renders).toBe(renders);
+        const axis = mockChart.xAxis[0];
+        expect(axis.removePlotLine).toHaveBeenCalledWith('now-line');
+        expect(axis.addPlotLine).toHaveBeenLastCalledWith(
+            expect.objectContaining({ id: 'now-line', value: NOW + 60_000 }),
+        );
+        // Same line as the initial options draw, only at the new time.
+        expect(axis.addPlotLine.mock.lastCall[0]).toEqual({
+            ...options.xAxis.plotLines[0],
+            value: NOW + 60_000,
+        });
         // Following: the strip moved one minute (0.25 px) left so now stays centered.
         expect(transformX()).toBeCloseTo(x0 - 0.25);
+    });
+
+    it('an options rebuild after a tick keeps the now line at the current time', async () => {
+        render(ui());
+        await flush();
+        act(() => {
+            jest.advanceTimersByTime(60_000);
+        });
+        await flush();
+        const options = mockCapture.options;
+        mockChart.xAxis[0].addPlotLine.mockClear();
+
+        // Four days ahead forces a re-window, so the options are rebuilt.
+        fireEvent.wheel(screen.getByTestId('tide-viewport'), { deltaX: 96 * 15, deltaY: 0 });
+        await flush();
+        expect(mockCapture.options).not.toBe(options);
+        const line = mockCapture.options.xAxis.plotLines.find((l: any) => l.id === 'now-line');
+        expect(line.value).toBe(NOW + 60_000);
+        expect(mockChart.xAxis[0].addPlotLine).toHaveBeenLastCalledWith(
+            expect.objectContaining({ id: 'now-line', value: NOW + 60_000 }),
+        );
+    });
+
+    it('clears the cached chart position whenever the strip moves', async () => {
+        // Highcharts caches the container's page position for hover and tap
+        // hit-testing; a CSS transform does not invalidate it.
+        render(ui());
+        await flush();
+        const vp = screen.getByTestId('tide-viewport');
+        const cached = () => 'chartPosition' in mockChart.pointer;
+        const stale = { left: 0, top: 0, scaleX: 1, scaleY: 1 };
+
+        mockChart.pointer.chartPosition = stale;
+        fireEvent.wheel(vp, { deltaX: 60, deltaY: 0 });
+        expect(cached()).toBe(false);
+
+        mockChart.pointer.chartPosition = stale;
+        fireEvent.keyDown(vp, { key: 'ArrowRight' });
+        act(() => {
+            jest.advanceTimersByTime(400);
+        });
+        expect(cached()).toBe(false);
+
+        mockChart.pointer.chartPosition = stale;
+        fireEvent.pointerDown(vp, { clientX: 200, buttons: 1, pointerId: 1 });
+        fireEvent.pointerMove(vp, { clientX: 260, buttons: 1, pointerId: 1 });
+        expect(cached()).toBe(false);
+        fireEvent.pointerUp(vp, { clientX: 260, buttons: 0, pointerId: 1 });
+        await flush();
+    });
+
+    it('lets the page scroll vertically and pinch-zoom over the chart', async () => {
+        render(ui());
+        await flush();
+        // jsdom's CSSStyleDeclaration drops touch-action, so read the emotion rule.
+        const vp = screen.getByTestId('tide-viewport');
+        const rules = Array.from(document.styleSheets)
+            .flatMap((sheet) => Array.from(sheet.cssRules))
+            .filter((r): r is CSSStyleRule => 'selectorText' in r)
+            .filter((r) => Array.from(vp.classList).some((cls) => r.selectorText === `.${cls}`));
+        expect(rules.map((r) => r.style.getPropertyValue('touch-action'))).toContain('pan-y pinch-zoom');
+    });
+
+    it('shows the strip in the very first commit, and in the first commit after a station change', async () => {
+        // Layout effects run in the commit, before passive effects can set state.
+        const commits: boolean[] = [];
+        const Probe = () => {
+            React.useLayoutEffect(() => {
+                commits.push(document.querySelector('[data-testid="tide-strip"]') !== null);
+            });
+            return null;
+        };
+        const tree = () => (
+            <ApolloProvider client={client}>
+                <TideChart />
+                <Probe />
+            </ApolloProvider>
+        );
+        const { rerender } = render(tree());
+        expect(commits).toEqual([true]);
+        await flush();
+
+        mockTideData = makeSeed('B');
+        commits.length = 0;
+        rerender(tree());
+        expect(commits).toEqual([true]);
+        await flush();
     });
 
     describe('anti-goals', () => {

@@ -162,23 +162,34 @@ export const offsetFromLocalTime = (localTime: string, timestamp: number): numbe
 /** Returns the station UTC offset in seconds for a UTC-millisecond timestamp. */
 export type OffsetLookup = (timestamp: number) => number;
 
-/**
- * Builds a lookup returning the offset of the data point nearest in time, so
- * labels follow the station's DST changes. Ties pick the earlier point;
- * points with unparseable localTime are skipped; with none, `fallbackSeconds`.
- */
-export const buildOffsetLookup = (
-    points: ReadonlyArray<{ timestamp: number; localTime: string }>,
-    fallbackSeconds: number
-): OffsetLookup => {
-    const entries: Array<{ t: number; off: number }> = [];
+/** A point's instant and the station offset its localTime implies. */
+export interface OffsetEntry {
+    t: number;
+    off: number;
+}
+
+/** Parses points into offset entries sorted by time; unparseable localTimes are skipped. */
+export const offsetEntriesOf = (
+    points: ReadonlyArray<{ timestamp: number; localTime: string }>
+): OffsetEntry[] => {
+    const entries: OffsetEntry[] = [];
     for (const p of points) {
         const off = offsetFromLocalTime(p.localTime, p.timestamp);
         if (off !== null) {
             entries.push({ t: p.timestamp, off });
         }
     }
-    entries.sort((a, b) => a.t - b.t);
+    return entries.sort((a, b) => a.t - b.t);
+};
+
+/**
+ * Lookup over entries already sorted by time: the offset of the nearest
+ * entry, ties to the earlier one; with no entries, `fallbackSeconds`.
+ */
+export const lookupFromSortedEntries = (
+    entries: readonly OffsetEntry[],
+    fallbackSeconds: number
+): OffsetLookup => {
     if (entries.length === 0) {
         return () => fallbackSeconds;
     }
@@ -205,3 +216,13 @@ export const buildOffsetLookup = (
         return timestamp - before.t <= after.t - timestamp ? before.off : after.off;
     };
 };
+
+/**
+ * Builds a lookup returning the offset of the data point nearest in time, so
+ * labels follow the station's DST changes. Ties pick the earlier point;
+ * points with unparseable localTime are skipped; with none, `fallbackSeconds`.
+ */
+export const buildOffsetLookup = (
+    points: ReadonlyArray<{ timestamp: number; localTime: string }>,
+    fallbackSeconds: number
+): OffsetLookup => lookupFromSortedEntries(offsetEntriesOf(points), fallbackSeconds);

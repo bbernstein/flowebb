@@ -28,11 +28,33 @@ export const formatDayLabel = (t: number, offsetAt: OffsetLookup): string => {
     return `${get('weekday')} ${get('month')} ${get('day')}`;
 };
 
+export const NOW_LINE_ID = 'now-line';
+
+/**
+ * The red Now line. The strip options draw it once; TideChart moves it each
+ * minute with removePlotLine/addPlotLine instead of rebuilding the options.
+ */
+export const nowPlotLine = (now: number): Highcharts.XAxisPlotLinesOptions => ({
+    id: NOW_LINE_ID,
+    color: '#FF4444',
+    width: 2,
+    value: now,
+    zIndex: 3,
+    label: {
+        text: 'Now',
+        style: { color: '#FF4444', fontSize: '12px' },
+        rotation: 0,
+        align: 'right',
+        x: -10,
+    },
+});
+
 export interface StripOptionsInput {
     data: DayData;
     window: RenderWindow;
     yRange: YRange;
     offsetAt: OffsetLookup;
+    /** Where the Now line starts; TideChart moves it afterwards (nowPlotLine). */
     now: number;
     /** Station-midnight instants inside the window. */
     dayStarts: number[];
@@ -120,20 +142,7 @@ export function buildStripOptions(input: StripOptionsInput): Highcharts.Options 
                 style: { fontSize: '12px' },
             },
             plotLines: [
-                {
-                    id: 'now-line',
-                    color: '#FF4444',
-                    width: 2,
-                    value: now,
-                    zIndex: 3,
-                    label: {
-                        text: 'Now',
-                        style: { color: '#FF4444', fontSize: '12px' },
-                        rotation: 0,
-                        align: 'right',
-                        x: -10,
-                    },
-                },
+                nowPlotLine(now),
                 ...dayStarts.map(t => ({
                     id: `day-${t}`,
                     color: '#BDBDBD',

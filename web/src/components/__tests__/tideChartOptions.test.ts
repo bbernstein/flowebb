@@ -7,6 +7,8 @@ import {
     buildStripOptions,
     CHART_HEIGHT,
     formatDayLabel,
+    NOW_LINE_ID,
+    nowPlotLine,
     plotYFor,
     StripOptionsInput,
 } from '../tideChartOptions';
@@ -184,6 +186,18 @@ describe('buildStripOptions structure', () => {
         expect(day.color).toBe('#BDBDBD');
         expect(day.label.verticalAlign).toBe('bottom');
         expect(formatDayLabel(d1, offsetAt)).toBe('Sun Mar 14');
+    });
+
+    it('nowPlotLine is the Now line the strip options draw', () => {
+        const t = preds[0].timestamp;
+        const line: any = nowPlotLine(t);
+        expect(NOW_LINE_ID).toBe('now-line');
+        expect(line.id).toBe(NOW_LINE_ID);
+        expect(line.value).toBe(t);
+        expect(line.zIndex).toBe(3);
+        expect(line.width).toBe(2);
+        const options = optionsFor(preds, [], -18000, { now: t });
+        expect(options.xAxis.plotLines.find((l: any) => l.id === NOW_LINE_ID)).toEqual(line);
     });
 
     it('plotYFor maps max to the plot top and min to the plot bottom', () => {
