@@ -516,14 +516,19 @@ describe('useChartPan', () => {
                 (call, i) => call[0] === 'touchmove' && addSpy.mock.contexts[i] === el,
             );
             expect(touchMoveAdds).toEqual([['touchmove', expect.any(Function), { passive: false }]]);
-            const touchMoveWith = (count: number): boolean => {
+            const child = document.createElement('span');
+            el.appendChild(child);
+            const outside = document.body;
+            const touchMoveWith = (...targets: EventTarget[]): boolean => {
                 const e = Object.assign(new Event('touchmove', { cancelable: true }), {
-                    touches: { length: count },
+                    touches: targets.map((target) => ({ target })),
                 });
                 return el.dispatchEvent(e);
             };
-            expect(touchMoveWith(2)).toBe(false);
-            expect(touchMoveWith(1)).toBe(true);
+            expect(touchMoveWith(el, child)).toBe(false);
+            expect(touchMoveWith(el)).toBe(true);
+            // Only touches inside the viewport count toward two fingers.
+            expect(touchMoveWith(el, outside)).toBe(true);
         });
 
         it('Safari gesture events zoom when no touch pointers are down and are always prevented', () => {
@@ -591,6 +596,22 @@ describe('useChartPan', () => {
             expect(s.zoomStart).toHaveBeenCalledWith(150);
             expect(s.zoomUpdate).toHaveBeenLastCalledWith(0.5, 150);
             expect(s.zoomEnd).toHaveBeenCalledTimes(2);
+        });
+
+        it('a gesture zoom ends on gestureend even with a stray non-primary touch down', () => {
+            render(<Harness resetKey="a" cb={makeCallbacks()} />);
+            const el = sizedViewport();
+            const controller = latest!.controller;
+            const s = spies(controller);
+            gesture(el, 'gesturestart', 1, 160);
+            expect(controller.isZooming()).toBe(true);
+            // A lone non-primary touch neither starts a pinch nor becomes active.
+            touchDown(el, 5, 110, false);
+            gesture(el, 'gesturechange', 0.5, 160);
+            gesture(el, 'gestureend', 0.5, 160);
+            touchUp(el, 5, 110, false);
+            expect(s.zoomEnd).toHaveBeenCalledTimes(1);
+            expect(controller.isZooming()).toBe(false);
         });
 
         it('a new primary touch clears stale touch state, ending the pinch', () => {

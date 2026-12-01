@@ -236,6 +236,22 @@ export default function TideChart() {
         chart.xAxis[0]?.removePlotLine('custom-crosshair');
     };
 
+    /**
+     * Commits any pending zoom: the new scale with its window (or a re-window
+     * at the current scale), and ends the hold on data. One React render.
+     */
+    const commitView = (controller: PanController) => {
+        if (controller.scale !== scaleRef.current) {
+            commitScale(controller.center, controller.scale);
+        } else {
+            rewindowIfNeeded(controller.center);
+        }
+        if (zoomingRef.current) {
+            zoomingRef.current = false;
+            setZooming(false);
+        }
+    };
+
     // Callbacks read the current controller through the ref: a disposed one
     // (after a station change) may still emit a final settle.
     const callbacks: PanCallbacks = {
@@ -257,15 +273,7 @@ export default function TideChart() {
             if (!controller) return;
             setCursor('');
             prefetchAround(controller.center);
-            if (controller.scale !== scaleRef.current) {
-                commitScale(controller.center, controller.scale);
-            } else {
-                rewindowIfNeeded(controller.center);
-            }
-            if (zoomingRef.current) {
-                zoomingRef.current = false;
-                setZooming(false);
-            }
+            commitView(controller);
             setShowNow(nowIsFar(controller.center, Date.now(), controller.scale));
         },
         onGlideTarget: (stop) => {
@@ -275,6 +283,12 @@ export default function TideChart() {
         onDragStart: () => {
             setCursor('grabbing');
             hideHover();
+            // A drag can cut a wheel zoom short before its settle: commit it
+            // now, so the drag re-windows at the new scale with held data.
+            const controller = controllerRef.current;
+            if (controller && (zoomingRef.current || controller.scale !== scaleRef.current)) {
+                commitView(controller);
+            }
         },
         onFollowingChange: () => {},
         // May fire again before a settle (a pinch taking over a wheel zoom):
@@ -301,6 +315,7 @@ export default function TideChart() {
     // identity, so the options do too.
     const grownYRangeRef = useRef<{ station: string | null; range: YRange | null } | null>(null);
     const yRange = useMemo(() => {
+        // Read only as a dependency: the cache (heightExtent) changed, or is held mid-zoom.
         void viewVersion;
         const held = grownYRangeRef.current;
         const prev = held && held.station === station && held.range ? held.range : seedYRange;
@@ -358,6 +373,7 @@ export default function TideChart() {
 
     // `viewVersion` stands in for the cache contents, which offsetAt reads.
     const days = useMemo<WindowDay[]>(() => {
+        // Read only as a dependency: recompute when the (held) cache contents change.
         void viewVersion;
         const keys = dayKeysBetween(
             dayKeyAt(win.startTime, offsetAt),
@@ -375,6 +391,7 @@ export default function TideChart() {
     const starts = days.map((d) => d.start);
     const dayStarts = useStableValue(starts, starts.join(','));
     const freshData = useMemo(() => {
+        // Read only as a dependency: pointsBetween reads the cache, frozen mid-zoom.
         void viewVersion;
         return pointsBetween(win.startTime, win.endTime);
     }, [viewVersion, win, pointsBetween]);
@@ -383,8 +400,9 @@ export default function TideChart() {
         `${win.startTime}:${win.endTime}:${dataSignature(freshData)}`,
     );
 
-    // The tooltip stays suppressed while dragging or zooming.
-    const isDragging = useCallback(() => {
+    // The tooltip stays suppressed while dragging or zooming (passed to
+    // buildStripOptions as its `isDragging` input).
+    const hoverSuppressed = useCallback(() => {
         const controller = controllerRef.current;
         return controller ? controller.isDragging() || controller.isZooming() : false;
     }, []);
@@ -416,13 +434,13 @@ export default function TideChart() {
                       offsetAt,
                       now: nowRef.current,
                       dayStarts,
-                      isDragging,
+                      isDragging: hoverSuppressed,
                       visibleRange,
                       pointerTime,
                       pxPerHour: scale,
                   })
                 : null,
-        [data, win, yRange, offsetAt, dayStarts, isDragging, visibleRange, pointerTime, scale],
+        [data, win, yRange, offsetAt, dayStarts, hoverSuppressed, visibleRange, pointerTime, scale],
     );
 
     // Move the Now line each minute, and put it back at the current time after

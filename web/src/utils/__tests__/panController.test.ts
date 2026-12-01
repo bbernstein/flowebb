@@ -538,6 +538,27 @@ describe('PanController', () => {
             expect(near.cb.onMove).not.toHaveBeenCalled();
         });
 
+        it('a zoom key during a recenter finishes the recenter on now, then zooms', () => {
+            const { c, clock, cb } = setup(NOW - 3 * MS_PER_HOUR);
+            c.pointerDown(0);
+            c.pointerMove(30);
+            c.pointerUp(30);
+            clock.flushFrames(2_000);
+            c.recenter();
+            expect(c.following).toBe(true);
+            clock.flushFrames(RECENTER_ANIM_MS / 4);
+            expect(c.center).not.toBe(NOW); // still animating
+            cb.onSettle.mockClear();
+            c.key('-');
+            expect(c.center).toBe(NOW);
+            expect(c.following).toBe(true);
+            expect(c.scale).toBeCloseTo(15 / KEY_ZOOM_FACTOR);
+            expect(cb.onSettle).toHaveBeenLastCalledWith(NOW);
+            // The cancelled animation does not move the center afterwards.
+            clock.flushFrames(RECENTER_ANIM_MS);
+            expect(c.center).toBe(NOW);
+        });
+
         it('recenter keeps the scale', () => {
             const { c } = setup();
             c.key('-');

@@ -505,6 +505,12 @@ describe('buildStripOptions zoom scale', () => {
         expect(dayLine.label.text).toMatch(/^[A-Z][a-z]{2} \d{1,2}$/);
     });
 
+    it('week view hides x tick marks; hour-tick scales keep the default', () => {
+        expect(make({ pxPerHour: 2 }).xAxis.tickWidth).toBe(0);
+        expect(make().xAxis).not.toHaveProperty('tickWidth');
+        expect(make({ pxPerHour: 10 }).xAxis).not.toHaveProperty('tickWidth');
+    });
+
     it('formatDayLabel short form', () => {
         expect(formatDayLabel(Date.UTC(2026, 11, 1, 8), () => -8 * 3600, true)).toBe('Tue 1');
     });

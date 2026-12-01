@@ -47,12 +47,23 @@ export const zoomAround = (
         newPxPerHour,
     );
 
-/** A 100 px wheel notch scales by 1.2x. */
-export const WHEEL_ZOOM_K = Math.log(1.2) / 100;
+/**
+ * Wheel zoom rate per px of deltaY. A trackpad pinch in Chrome/Firefox sends
+ * ctrl+wheel with deltaY ≈ -100·ln(pinchScale), so this rate tracks the pinch.
+ */
+export const WHEEL_ZOOM_K = 0.01;
 
-/** Scale factor for a wheel deltaY (positive = scroll down = zoom out), clamped to [0.5, 2]. */
-export const wheelZoomFactor = (deltaYPx: number): number =>
-    Math.min(2, Math.max(0.5, Math.exp(-deltaYPx * WHEEL_ZOOM_K)));
+/** Largest |deltaY| one wheel event counts: caps a mouse notch (≈100 px) at 1.2x. */
+export const WHEEL_ZOOM_MAX_DELTA = Math.log(1.2) / WHEEL_ZOOM_K;
+
+/**
+ * Scale factor for a wheel deltaY (positive = scroll down = zoom out):
+ * proportional for small deltas, at most 1.2x (or 1/1.2x) per event.
+ */
+export const wheelZoomFactor = (deltaYPx: number): number => {
+    const delta = Math.min(WHEEL_ZOOM_MAX_DELTA, Math.max(-WHEEL_ZOOM_MAX_DELTA, deltaYPx));
+    return Math.exp(-delta * WHEEL_ZOOM_K);
+};
 
 export const MIN_TICK_SPACING_PX = 80;
 

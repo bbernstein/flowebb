@@ -217,13 +217,16 @@ function attach(el: HTMLElement, controller: PanController): () => void {
         e.preventDefault();
         const wasGesturing = gesturing;
         gesturing = false;
-        // With touches down, the touch path owns the zoom: do not end it here.
-        if (!wasGesturing || touches.size > 0) return;
+        // End the zoom whenever this gesture was driving it. A touch pinch that
+        // took over cleared `gesturing`, so its zoom is left to the touch path.
+        if (!wasGesturing) return;
         controller.zoomEnd();
     };
-    // Two-finger touch moves must not pan or zoom the page.
+    // Two-finger touch moves over the chart must not pan or zoom the page.
+    // Only touches inside the viewport count; a finger elsewhere does not.
     const onTouchMove = (e: TouchEvent): void => {
-        if (e.touches.length >= 2) e.preventDefault();
+        const inside = Array.from(e.touches).filter((t) => el.contains(t.target as Node));
+        if (inside.length >= 2) e.preventDefault();
     };
     const onKey = (e: KeyboardEvent): void => {
         if (e.altKey || e.ctrlKey || e.metaKey) return;

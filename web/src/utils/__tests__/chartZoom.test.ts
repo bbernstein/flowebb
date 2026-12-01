@@ -6,6 +6,8 @@ import {
     tickIntervalFor,
     timeAtX,
     shortDayLabels,
+    WHEEL_ZOOM_K,
+    WHEEL_ZOOM_MAX_DELTA,
     wheelZoomFactor,
     zoomAround,
 } from '../chartZoom';
@@ -43,8 +45,16 @@ describe('chartZoom', () => {
         expect(wheelZoomFactor(100)).toBeCloseTo(1 / 1.2);
         expect(wheelZoomFactor(-100)).toBeCloseTo(1.2);
         expect(wheelZoomFactor(0)).toBe(1);
-        expect(wheelZoomFactor(10_000)).toBe(0.5);
-        expect(wheelZoomFactor(-10_000)).toBe(2);
+        expect(wheelZoomFactor(10_000)).toBeCloseTo(1 / 1.2);
+        expect(wheelZoomFactor(-10_000)).toBeCloseTo(1.2);
+    });
+    it('wheelZoomFactor: small trackpad-pinch deltas zoom proportionally', () => {
+        expect(WHEEL_ZOOM_K).toBe(0.01);
+        expect(WHEEL_ZOOM_MAX_DELTA).toBeCloseTo(Math.log(1.2) / 0.01);
+        expect(wheelZoomFactor(-5)).toBeCloseTo(Math.exp(0.05), 10);
+        expect(wheelZoomFactor(5)).toBeCloseTo(Math.exp(-0.05), 10);
+        // A pinch to 1.1x (deltaY ≈ -100·ln 1.1) zooms 1.1x, not 1.1^0.18.
+        expect(wheelZoomFactor(-100 * Math.log(1.1))).toBeCloseTo(1.1, 10);
     });
     it('tickIntervalFor picks 6h, 12h, or none', () => {
         expect(tickIntervalFor(15)).toBe(6 * MS_PER_HOUR);

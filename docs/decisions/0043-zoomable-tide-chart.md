@@ -39,8 +39,8 @@ read details, without losing the smooth, no-redraw drag of 0042 (#32).
   Momentum stays in px/ms, so a flick covers more time when zoomed out. Arrow
   key and recenter distances scale by `15 / scale`. The Now button shows when
   now is more than 15 px from the center (1 hour at the default scale).
-- **Axis labels.** Hour ticks are 6 h apart while that is at least 80 px,
-  12 h while that is, otherwise there are none (day captions only). Day
+- **Axis labels.** Hour ticks are 6 h apart while 6 h spans at least 80 px,
+  else 12 h apart while 12 h does, else none (day captions only). Day
   captions switch to a short form when a day is narrower than 100 px.
 - **Data held back during a gesture.** Days still prefetch mid-gesture for the
   live visible span, but data that arrives, and any re-window, is applied only

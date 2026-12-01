@@ -382,8 +382,12 @@ export class PanController {
         }, WHEEL_SETTLE_MS);
     }
 
-    /** A +/- key: zooms around the viewport center at once and settles. Following is kept. */
+    /**
+     * A +/- key: zooms around the viewport center at once and settles. Following
+     * is kept. A recenter in progress is finished first, so it lands on now.
+     */
     private keyZoom(factor: number): void {
+        if (this.mode === 'animating' && !this.animIsKey) this.setCenter(this.animTo);
         this.stopMotion();
         this.applyScale(this._scale * factor, this.viewportWidth / 2);
         this.cb.onSettle(this._center);

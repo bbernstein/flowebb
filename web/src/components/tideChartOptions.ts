@@ -239,6 +239,8 @@ export function buildStripOptions(input: StripOptionsInput): Highcharts.Options 
             min: window.startTime,
             max: window.endTime,
             tickInterval: tickInterval ?? MS_PER_DAY,
+            // Week view has no hour ticks: hide the marks at UTC midnights.
+            ...(tickInterval === null ? { tickWidth: 0 } : {}),
             crosshair: false,
             labels: {
                 enabled: tickInterval !== null,

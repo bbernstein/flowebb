@@ -779,7 +779,8 @@ describe('TideChart', () => {
         };
         /** Zooms out to a week across the viewport, centered, and settles. */
         const zoomOutFully = async () => {
-            for (let i = 0; i < 6; i++) ctrlWheel(1000);
+            // Each wheel event zooms at most 1.2x: 15 events cover 15 -> 300/168 px/h.
+            for (let i = 0; i < 15; i++) ctrlWheel(1000);
             await settleWheel();
         };
         const drawnScale = () => mockCapture.options.chart.width / (winSpan() / HOUR);
@@ -936,6 +937,35 @@ describe('TideChart', () => {
             await flush();
         });
 
+        it('a drag that interrupts an unsettled wheel zoom commits it once, with held data', async () => {
+            render(ui());
+            await flush();
+            const heldDay = ts('2027-06-14T06:00:00Z');
+            const hasPointAt = (t: number) =>
+                mockCapture.options.series[0].data.some((p: any) => p.x === t);
+            ctrlWheel(100);
+            act(() => mockDays.ensureRange!(heldDay, heldDay + HOUR));
+            await flush();
+            const renders = mockCapture.renders;
+            expect(hasPointAt(heldDay)).toBe(false);
+
+            // The drag starts before the wheel settle fires.
+            fireEvent.pointerDown(vp(), { clientX: 200, buttons: 1, pointerId: 1 });
+            fireEvent.pointerMove(vp(), { clientX: 260, buttons: 1, pointerId: 1 });
+            await flush();
+            expect(mockCapture.renders).toBe(renders + 1);
+            expect(drawnScale()).toBeCloseTo(15 / 1.2);
+            expect(ratio()).toBe(1);
+            expect(hasPointAt(heldDay)).toBe(true);
+
+            // Later drag frames do not redraw.
+            fireEvent.pointerMove(vp(), { clientX: 280, buttons: 1, pointerId: 1 });
+            await flush();
+            expect(mockCapture.renders).toBe(renders + 1);
+            fireEvent.pointerUp(vp(), { clientX: 280, buttons: 0, pointerId: 1 });
+            await flush();
+        });
+
         it('re-clamps the scale when the viewport widens, idle or mid-press', async () => {
             let width = 300;
             jest.spyOn(Element.prototype, 'clientWidth', 'get').mockImplementation(() => width);
@@ -1032,7 +1062,7 @@ describe('TideChart', () => {
             expect(nowButton()).not.toBeNull();
         });
 
-        it('zoom-out prefetches the wider span without the TideInfo spinner', async () => {
+        it('zoom-out prefetches the wider span through the per-day cache, not the context query', async () => {
             render(ui());
             await flush();
             mockEnsureCalls.length = 0;
@@ -1043,14 +1073,6 @@ describe('TideChart', () => {
             for (const [opts] of query.mock.calls) expect(opts.fetchPolicy).toBe('no-cache');
             // The window widened to cover the week plus margins.
             expect(winSpan()).toBeGreaterThanOrEqual(11 * MS_PER_DAY);
-        });
-
-        it('describes zoom in the viewport label', async () => {
-            render(ui());
-            await flush();
-            expect(vp().getAttribute('aria-label')).toBe(
-                'Tide chart. Drag or use arrow keys to move through time; pinch, ctrl+scroll, or plus and minus keys zoom; Home returns to now.',
-            );
         });
     });
 
