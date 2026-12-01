@@ -25,10 +25,10 @@ reduced NOAA or DynamoDB traffic. Tide data is cached as described in
 - Delete `GraphQLCache`, its config fields, the two env vars, and the Terraform
   variables `cache_graphql_lru_size` and `cache_graphql_lru_ttl_minutes`.
 - `NewHandler` calls `srv.SetQueryCache(lru.New[*ast.QueryDocument](100))`
-  using gqlgen's own `graphql/handler/lru`, the same `lru`
-  type `handler.NewDefaultServer` uses (it uses size 1000 and also adds APQ). A
-  warm Lambda skips parsing and validating a query it has already seen. The size is a constant because clients send
-  only a handful of distinct queries. No TTL is needed, since a parsed query
+  using gqlgen's own `graphql/handler/lru`, the same `lru` type
+  `handler.NewDefaultServer` uses (it uses size 1000 and also adds APQ). A warm
+  Lambda skips parsing and validating a query it has already seen. The size is a
+  constant because clients send only a handful of distinct queries. No TTL is needed, since a parsed query
   only changes when the schema changes, and that needs a new deploy.
 - `HandleRequest` rejects any request body over 16 KiB (`maxRequestBodyBytes`)
   with HTTP 413 and a GraphQL-style JSON error, before anything is parsed. The
