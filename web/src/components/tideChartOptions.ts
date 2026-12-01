@@ -1,0 +1,262 @@
+import type Highcharts from 'highcharts';
+import type { Point } from 'highcharts';
+import { MS_PER_HOUR, msToPx, RenderWindow, YRange, yTicks } from '@/utils/chartScale';
+import { formatStationTime, OffsetLookup } from '@/utils/dateTime';
+import { DayData } from '@/utils/tideDays';
+
+export const CHART_HEIGHT = 300;
+export const PLOT_MARGIN = { top: 16, right: 0, bottom: 56, left: 0 };
+
+const NEAREST_EXTREME_THRESHOLD_MS = 900_000; // 15 minutes
+const MAX_GAP_MS = MS_PER_HOUR;
+
+/** Pixels from the chart top for a height value. */
+export const plotYFor = (value: number, range: YRange): number =>
+    PLOT_MARGIN.top +
+    ((range.max - value) / (range.max - range.min)) *
+        (CHART_HEIGHT - PLOT_MARGIN.top - PLOT_MARGIN.bottom);
+
+/** Station-local day label such as "Tue Dec 1". */
+export const formatDayLabel = (t: number, offsetAt: OffsetLookup): string => {
+    const parts = new Intl.DateTimeFormat('en-US', {
+        timeZone: 'UTC',
+        weekday: 'short',
+        month: 'short',
+        day: 'numeric',
+    }).formatToParts(new Date(t + offsetAt(t) * 1000));
+    const get = (type: string) => parts.find(p => p.type === type)?.value ?? '';
+    return `${get('weekday')} ${get('month')} ${get('day')}`;
+};
+
+export interface StripOptionsInput {
+    data: DayData;
+    window: RenderWindow;
+    yRange: YRange;
+    offsetAt: OffsetLookup;
+    now: number;
+    /** Station-midnight instants inside the window. */
+    dayStarts: number[];
+    isDragging: () => boolean;
+}
+
+export function buildStripOptions(input: StripOptionsInput): Highcharts.Options {
+    const { data, window, yRange, offsetAt, now, dayStarts, isDragging } = input;
+    const predictions = data.predictions ?? [];
+    const extremes = data.extremes ?? [];
+
+    const findNearestExtreme = (timestamp: number, threshold: number = NEAREST_EXTREME_THRESHOLD_MS) => {
+        let nearestExtreme = null;
+        let minDistance = threshold;
+        for (const extreme of extremes) {
+            const distance = Math.abs(extreme.timestamp - timestamp);
+            if (distance < minDistance) {
+                minDistance = distance;
+                nearestExtreme = extreme;
+            }
+        }
+        return nearestExtreme;
+    };
+
+    const merged = [
+        ...predictions.map(p => ({ x: p.timestamp, y: p.height, isExtreme: false, type: '' })),
+        ...extremes.map(e => ({ x: e.timestamp, y: e.height, isExtreme: true, type: e.type })),
+    ].sort((a, b) => a.x - b.x);
+
+    const seriesData: Array<Record<string, unknown>> = [];
+    merged.forEach((point, i) => {
+        if (i > 0 && point.x - merged[i - 1].x > MAX_GAP_MS) {
+            seriesData.push({ x: (point.x + merged[i - 1].x) / 2, y: null });
+        }
+        seriesData.push({
+            x: point.x,
+            y: point.y,
+            id: point.isExtreme ? `extreme-${point.x}` : undefined,
+            marker: point.isExtreme
+                ? {
+                      enabled: true,
+                      symbol: point.type === 'HIGH' ? 'triangle' : 'triangle-down',
+                      radius: 6,
+                      fillColor: point.type === 'HIGH' ? '#2E7D32' : '#C62828',
+                      lineWidth: 1,
+                      lineColor: '#FFFFFF',
+                  }
+                : undefined,
+        });
+    });
+
+    const toNumber = (v: string | number) => (typeof v === 'string' ? parseInt(v) : v);
+
+    return {
+        chart: {
+            type: 'spline',
+            width: msToPx(window.endTime - window.startTime),
+            height: CHART_HEIGHT,
+            margin: [PLOT_MARGIN.top, PLOT_MARGIN.right, PLOT_MARGIN.bottom, PLOT_MARGIN.left],
+            animation: false,
+            reflow: false,
+            panning: { enabled: false },
+            zooming: { type: undefined },
+            style: { fontFamily: 'var(--font-geist-sans)' },
+            events: {
+                render: function () {
+                    // Remove any existing custom crosshair
+                    const axis = this.xAxis[0];
+                    axis.removePlotLine('custom-crosshair');
+                },
+            },
+        },
+        title: { text: undefined },
+        xAxis: {
+            type: 'datetime',
+            min: window.startTime,
+            max: window.endTime,
+            tickInterval: 6 * MS_PER_HOUR,
+            crosshair: false,
+            labels: {
+                formatter: function () {
+                    const v = toNumber(this.value);
+                    return formatStationTime(v, offsetAt(v));
+                },
+                style: { fontSize: '12px' },
+            },
+            plotLines: [
+                {
+                    id: 'now-line',
+                    color: '#FF4444',
+                    width: 2,
+                    value: now,
+                    zIndex: 3,
+                    label: {
+                        text: 'Now',
+                        style: { color: '#FF4444', fontSize: '12px' },
+                        rotation: 0,
+                        align: 'right',
+                        x: -10,
+                    },
+                },
+                ...dayStarts.map(t => ({
+                    id: `day-${t}`,
+                    color: '#BDBDBD',
+                    width: 1,
+                    value: t,
+                    zIndex: 2,
+                    label: {
+                        text: formatDayLabel(t, offsetAt),
+                        style: { color: '#757575', fontSize: '12px' },
+                        verticalAlign: 'bottom' as const,
+                        y: -4,
+                        rotation: 0,
+                    },
+                })),
+            ],
+        },
+        yAxis: {
+            min: yRange.min,
+            max: yRange.max,
+            tickPositions: yTicks(yRange),
+            labels: { enabled: false },
+            title: { text: undefined },
+            gridLineWidth: 1,
+        },
+        tooltip: {
+            shared: true,
+            snap: 0,
+            followTouchMove: false,
+            formatter: function (this: Point) {
+                if (isDragging()) return false;
+                if (!this || !this.x) return '';
+
+                const nearestExtreme = findNearestExtreme(this.x);
+                if (nearestExtreme) {
+                    return `
+                        <b>${formatStationTime(nearestExtreme.timestamp, offsetAt(nearestExtreme.timestamp))}</b><br/>
+                        Height: ${nearestExtreme.height.toFixed(2)} ft<br/>
+                        <strong>${nearestExtreme.type} Tide</strong>
+                    `;
+                }
+
+                return `
+                    <b>${formatStationTime(this.x, offsetAt(this.x))}</b><br/>
+                    Height: ${(this.y || 0).toFixed(2)} ft
+                `;
+            },
+            positioner: function (labelWidth, labelHeight, point) {
+                const nearestExtreme = findNearestExtreme(point.x);
+                if (nearestExtreme) {
+                    const extremePoint = this.chart.get(`extreme-${nearestExtreme.timestamp}`) as Highcharts.Point;
+                    if (extremePoint?.plotX != null && extremePoint?.plotY != null) {
+                        return {
+                            x: extremePoint.plotX + this.chart.plotLeft - labelWidth / 2,
+                            y: extremePoint.plotY + this.chart.plotTop - labelHeight - 10,
+                        };
+                    }
+                }
+                return {
+                    x: point.plotX + this.chart.plotLeft - labelWidth / 2,
+                    y: point.plotY + this.chart.plotTop - labelHeight - 10,
+                };
+            },
+        },
+        plotOptions: {
+            series: {
+                animation: false,
+                states: { hover: { enabled: true, lineWidth: 2 } },
+                point: {
+                    events: {
+                        mouseOver: function () {
+                            // No redraw mid-drag.
+                            if (isDragging()) return;
+                            const nearestExtreme = findNearestExtreme(this.x);
+                            if (nearestExtreme) {
+                                const extremePoint = this.series.chart.get(
+                                    `extreme-${nearestExtreme.timestamp}`
+                                ) as Highcharts.Point;
+                                if (extremePoint && extremePoint !== this) {
+                                    const xAxis = this.series.chart.xAxis[0];
+                                    xAxis.removePlotLine('custom-crosshair');
+                                    xAxis.addPlotLine({
+                                        value: nearestExtreme.timestamp,
+                                        color: '#666666',
+                                        width: 1,
+                                        id: 'custom-crosshair',
+                                        zIndex: 5,
+                                    });
+                                    this.series.chart.tooltip.refresh(extremePoint);
+                                }
+                                return false; // Prevent default hover behavior
+                            }
+
+                            const xAxis = this.series.chart.xAxis[0];
+                            xAxis.removePlotLine('custom-crosshair');
+                            xAxis.addPlotLine({
+                                value: this.x,
+                                color: '#666666',
+                                width: 1,
+                                id: 'custom-crosshair',
+                                zIndex: 5,
+                            });
+                        },
+                    },
+                },
+            },
+        },
+        series: [
+            {
+                name: 'Predicted Level',
+                type: 'spline',
+                color: '#4A90E2',
+                connectNulls: false,
+                data: seriesData,
+            },
+        ],
+        credits: { enabled: false },
+        accessibility: {
+            enabled: false,
+            description: 'This chart shows the predicted tide levels over time.',
+            announceNewData: { enabled: true },
+            point: {
+                valueDescriptionFormat: '{index}. {xDescription}, tide height: {value} feet.',
+            },
+        },
+    };
+}
