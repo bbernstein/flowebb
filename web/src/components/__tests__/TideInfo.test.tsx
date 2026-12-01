@@ -8,9 +8,13 @@ let mockTideData: any = null;
 let mockLoading = false;
 let mockError: string | null = null;
 
+const mockChartProps: any[] = [];
 jest.mock('@/components/TideChart', () => ({
     __esModule: true,
-    default: () => null,
+    default: (props: any) => {
+        mockChartProps.push(props);
+        return null;
+    },
 }));
 
 jest.mock('@/context/TideContext', () => ({
@@ -196,6 +200,17 @@ describe('TideInfo', () => {
             });
             expect(mockFetchTideData).not.toHaveBeenCalledWith('A', expect.anything(), expect.anything());
         });
+    });
+
+    it('passes latitude to TideChart', () => {
+        mockChartProps.length = 0;
+        mockTideData = makeTideData({});
+        const { rerender } = render(
+            <TideInfo stationId="8443970" timeZoneOffsetSeconds={-18000} latitude={-14.3} />,
+        );
+        expect(mockChartProps.at(-1)).toEqual({ latitude: -14.3 });
+        rerender(<TideInfo stationId="8443970" timeZoneOffsetSeconds={-18000} />);
+        expect(mockChartProps.at(-1)).toEqual({ latitude: undefined });
     });
 
     it('shows the spinner before the first data', () => {

@@ -7,7 +7,9 @@ import { buildOffsetLookup, getStationDayBounds } from '@/utils/dateTime';
 
 type TideInfoProps = {
     stationId: string;
-    timeZoneOffsetSeconds: number
+    timeZoneOffsetSeconds: number;
+    /** Station latitude; a negative value draws southern-hemisphere moons. */
+    latitude?: number;
 };
 
 const StyledCard = styled(Card)(({ theme }) => ({
@@ -16,7 +18,7 @@ const StyledCard = styled(Card)(({ theme }) => ({
         : theme.palette.grey[50],
 }));
 
-export function TideInfo({ stationId, timeZoneOffsetSeconds }: TideInfoProps) {
+export function TideInfo({ stationId, timeZoneOffsetSeconds, latitude }: TideInfoProps) {
     const { tideData: contextData, error, fetchTideData } = useTideContext();
     // The context keeps the previous station's data while a new station
     // loads; show it only for this station (same-station refreshes keep the card).
@@ -110,7 +112,7 @@ export function TideInfo({ stationId, timeZoneOffsetSeconds }: TideInfoProps) {
                 </Box>
 
                 <Box mt={ 3 }>
-                    <TideChart/>
+                    <TideChart latitude={ latitude }/>
                 </Box>
             </CardContent>
         </StyledCard>

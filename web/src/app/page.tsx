@@ -297,6 +297,7 @@ export default function Home() {
                                             <TideInfo
                                                 stationId={ displayStation.id }
                                                 timeZoneOffsetSeconds={ displayStation.timeZoneOffset }
+                                                latitude={ displayStation.latitude }
                                             />
                                         </TideProvider>
                                     </Box>
