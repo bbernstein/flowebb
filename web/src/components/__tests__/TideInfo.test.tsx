@@ -6,6 +6,7 @@ import TideInfo from '../TideInfo';
 const mockFetchTideData = jest.fn();
 let mockTideData: any = null;
 let mockLoading = false;
+let mockError: string | null = null;
 
 jest.mock('@/components/TideChart', () => ({
     __esModule: true,
@@ -16,7 +17,7 @@ jest.mock('@/context/TideContext', () => ({
     useTideContext: () => ({
         tideData: mockTideData,
         loading: mockLoading,
-        error: null,
+        error: mockError,
         fetchTideData: mockFetchTideData,
     }),
 }));
@@ -54,6 +55,7 @@ describe('TideInfo', () => {
     beforeEach(() => {
         mockFetchTideData.mockClear();
         mockLoading = false;
+        mockError = null;
         mockTideData = null;
     });
 
@@ -90,6 +92,39 @@ describe('TideInfo', () => {
         render(<TideInfo stationId="8443970" timeZoneOffsetSeconds={-18000} />);
         expect(screen.getByText('Current Tide Status')).toBeInTheDocument();
         expect(screen.queryByRole('progressbar')).toBeNull();
+    });
+
+    describe('data for another station (previous selection still in context)', () => {
+        beforeEach(() => {
+            mockTideData = makeTideData({ nearestStation: 'A' });
+        });
+
+        it('shows the spinner, not the previous station\'s card', () => {
+            mockLoading = true;
+            render(<TideInfo stationId="B" timeZoneOffsetSeconds={-18000} />);
+            expect(screen.getByRole('progressbar')).toBeInTheDocument();
+            expect(screen.queryByText('Current Tide Status')).toBeNull();
+        });
+
+        it('shows the error when the new station\'s request failed', () => {
+            mockError = 'Network error';
+            render(<TideInfo stationId="B" timeZoneOffsetSeconds={-18000} />);
+            expect(screen.getByText('Network error')).toBeInTheDocument();
+            expect(screen.queryByText('Current Tide Status')).toBeNull();
+        });
+
+        it('does not refresh the previous station at a six-hour boundary', () => {
+            const d = new Date('2027-03-15T16:00:00Z');
+            d.setMinutes(0, 0, 0);
+            while (d.getHours() % 6 !== 0) d.setTime(d.getTime() + 3600e3);
+            jest.useFakeTimers().setSystemTime(d.getTime() - 30_000);
+
+            render(<TideInfo stationId="B" timeZoneOffsetSeconds={-18000} />);
+            act(() => {
+                jest.advanceTimersByTime(60_000);
+            });
+            expect(mockFetchTideData).not.toHaveBeenCalledWith('A', expect.anything(), expect.anything());
+        });
     });
 
     it('shows the spinner before the first data', () => {

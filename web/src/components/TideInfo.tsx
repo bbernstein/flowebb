@@ -17,7 +17,10 @@ const StyledCard = styled(Card)(({ theme }) => ({
 }));
 
 export function TideInfo({ stationId, timeZoneOffsetSeconds }: TideInfoProps) {
-    const { tideData, error, fetchTideData } = useTideContext();
+    const { tideData: contextData, error, fetchTideData } = useTideContext();
+    // The context keeps the previous station's data while a new station
+    // loads; show it only for this station (same-station refreshes keep the card).
+    const tideData = contextData?.nearestStation === stationId ? contextData : null;
     const [dataFetched, setDataFetched] = useState(false);
 
     useEffect(() => {
