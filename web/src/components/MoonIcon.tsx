@@ -65,7 +65,7 @@ export default function MoonIcon({ cx, cy, r, fraction, litRight, tag, king }: P
                         width={11}
                         height={12}
                         rx={3}
-                        fill={tag === 'P' ? '#1565C0' : '#78909C'}
+                        fill={tag === 'P' ? '#1565C0' : '#546E7A'}
                     />
                     <text x={tx + 4.5} y={ty + 3.5} fontSize={9} fontWeight={700} fill="#fff" textAnchor="middle">
                         {tag}

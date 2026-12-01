@@ -47,6 +47,6 @@ describe('MoonIcon', () => {
         expect(p.querySelector('rect')!.getAttribute('fill')).toBe('#1565C0');
         unmount();
         renderIcon({ tag: 'A' });
-        expect(screen.getByTestId('moon-tag').querySelector('rect')!.getAttribute('fill')).toBe('#78909C');
+        expect(screen.getByTestId('moon-tag').querySelector('rect')!.getAttribute('fill')).toBe('#546E7A');
     });
 });

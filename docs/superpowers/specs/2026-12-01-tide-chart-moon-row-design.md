@@ -30,7 +30,7 @@ spring, neap or king tides.
   go short too: "N", "1Q", "F", "3Q".
 - **P / A tag** on the day containing the instant of perigee or apogee: a
   small rounded tag at the moon's top-right, "P" on blue (`#1565C0`), "A" on
-  blue-grey (`#78909C`), white bold letter.
+  blue-grey (`#546E7A`, darkened from the mockup's `#78909C` for 4.5:1 text contrast), white bold letter.
 - **King tide crown.** A new or full moon whose distance at the phase instant
   is under **361,000 km** gets a gold crown sitting on top of the moon on that
   day, and its phase label turns gold (`#9A6B00`). This is about 4–6 moons a
