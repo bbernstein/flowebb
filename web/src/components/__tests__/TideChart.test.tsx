@@ -5,7 +5,7 @@ import TideChart from '../TideChart';
 import { MS_PER_DAY, msToPx, pxToMs, stripTranslateX } from '@/utils/chartScale';
 import { WHEEL_SETTLE_MS } from '@/utils/panController';
 import { TideData } from '@/context/TideContext';
-import { MOON_CARD_WIDTH } from '../MoonDetails';
+import { GAUGE_WIDTH, MOON_CARD_WIDTH } from '../MoonDetails';
 import { moonLitPath } from '../MoonIcon';
 import { MOON_CY } from '../MoonRow';
 import { MOON_ROW_HEIGHT } from '../tideChartOptions';
@@ -1518,6 +1518,17 @@ describe('TideChart', () => {
             fireEvent.pointerLeave(moon('2027-06-09'), { pointerType: 'mouse' });
             fireEvent.pointerEnter(moon('2027-06-11'), { pointerType: 'mouse' });
             expect(parseFloat(card()!.style.left)).toBe(width - MOON_CARD_WIDTH - 4);
+        });
+
+        it('shrinks the card to fit a viewport narrower than the card', async () => {
+            jest.spyOn(Element.prototype, 'clientWidth', 'get').mockReturnValue(240);
+            render(uiAt(42));
+            await flush();
+            fireEvent.pointerEnter(moon(TODAY), { pointerType: 'mouse' });
+            const cardWidth = 240 - 2 * 4;
+            expect(parseFloat(card()!.style.left)).toBe(4);
+            const gauge = card()!.querySelector('svg')!;
+            expect(gauge.getAttribute('width')).toBe(String(cardWidth - (MOON_CARD_WIDTH - GAUGE_WIDTH)));
         });
 
         it('a follow tick keeps a pinned card open and under its moon', async () => {

@@ -1,6 +1,6 @@
 import React from 'react';
 import { render, screen } from '@testing-library/react';
-import MoonDetails, { GAUGE_WIDTH } from '@/components/MoonDetails';
+import MoonDetails, { GAUGE_WIDTH, MOON_CARD_WIDTH } from '@/components/MoonDetails';
 import { MoonDay, closeness } from '@/utils/moonDays';
 import { ApsisEvent, PhaseEvent } from '@/utils/moon';
 import { kingTideText } from '@/utils/moonText';
@@ -51,6 +51,14 @@ describe('MoonDetails', () => {
         const day = { ...kingDay, phase: { ...full, kind: 'new' } as PhaseEvent };
         render(<MoonDetails day={day} next={peri} offsetAt={PST} left={0} top={0} />);
         expect(screen.getByTestId('moon-details').textContent).toContain(kingTideText('new'));
+    });
+
+    it('narrows the gauge with the card width', () => {
+        render(<MoonDetails day={kingDay} next={peri} offsetAt={PST} left={0} top={0} width={230} />);
+        const gaugeWidth = 230 - (MOON_CARD_WIDTH - GAUGE_WIDTH);
+        expect(screen.getByTestId('moon-details').querySelector('svg')!.getAttribute('width')).toBe(String(gaugeWidth));
+        const cx = Number(screen.getByTestId('moon-gauge-marker').getAttribute('cx'));
+        expect(cx).toBeCloseTo(6 + closeness(kingDay.distanceKm) * (gaugeWidth - 12), 6);
     });
 
     it('places the gauge marker by closeness', () => {

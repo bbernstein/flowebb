@@ -104,9 +104,10 @@ describe('moonText', () => {
 
     it('aria label', () => {
         expect(moonAriaLabel(kingDay, peri, PST)).toBe(
-            'Full moon, Wed Dec 23, 05:28 PM, king tide, 356,800 km, getting closer',
+            'Full moon, Wed Dec 23, 05:28 PM, 100% lit, king tide, 356,800 km, getting closer, perigee Thu Dec 24 (tomorrow)',
         );
         const d = plainDay('2026-12-24', { apsis: peri });
-        expect(moonAriaLabel(d, peri, PST).endsWith('closest point (perigee)')).toBe(true);
+        expect(moonAriaLabel(d, peri, PST).endsWith('closest point (perigee) at 12:30 AM')).toBe(true);
+        expect(moonAriaLabel(d, peri, PST)).toContain(`${Math.round(d.fraction * 100)}% lit`);
     });
 });

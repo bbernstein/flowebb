@@ -62,15 +62,22 @@ export function trendText(day: MoonDay, next: ApsisEvent, offsetAt: OffsetLookup
     return `${arrow} · ${next.kind} ${formatDayLabel(next.t, offsetAt)} (${when})`;
 }
 
+/**
+ * Screen-reader text for a moon: everything the (aria-hidden) details card
+ * shows, without the card's arrow glyphs.
+ */
 export function moonAriaLabel(day: MoonDay, next: ApsisEvent, offsetAt: OffsetLookup): string {
     const { name, when } = moonTitle(day, offsetAt);
-    const parts = [name, when];
+    const parts = [name, when, `${Math.round(day.fraction * 100)}% lit`];
     if (day.king) parts.push('king tide');
     parts.push(formatKm(day.distanceKm));
     if (day.apsis) {
-        parts.push(day.apsis.kind === 'perigee' ? 'closest point (perigee)' : 'farthest point (apogee)');
+        const at = formatStationTime(day.apsis.t, offsetAt(day.apsis.t));
+        parts.push(`${day.apsis.kind === 'perigee' ? 'closest point (perigee)' : 'farthest point (apogee)'} at ${at}`);
     } else {
+        const when = relativeDay(day.key, dayKeyAt(next.t, offsetAt));
         parts.push(next.kind === 'perigee' ? 'getting closer' : 'moving away');
+        parts.push(`${next.kind} ${formatDayLabel(next.t, offsetAt)} (${when})`);
     }
     return parts.join(', ');
 }

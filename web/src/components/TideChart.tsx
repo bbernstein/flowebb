@@ -644,11 +644,13 @@ export default function TideChart({ latitude }: { latitude?: number } = {}) {
     // by any live zoom: width/2 + (noon - center) at the live scale. Computed
     // from the controller so it matches the transform committed after render.
     const cardDay = moonCard ? moonDays.find((d) => d.key === moonCard.key) ?? null : null;
+    // On a viewport narrower than the card plus padding, the card shrinks to fit.
+    const cardWidth = Math.max(0, Math.min(MOON_CARD_WIDTH, width - 2 * MOON_CARD_PAD_PX));
     let cardLeft = 0;
     if (cardDay) {
         const moonX = width / 2 + msToPx(cardDay.noon - controller.center, controller.scale);
-        const maxLeft = width - MOON_CARD_WIDTH - MOON_CARD_PAD_PX;
-        cardLeft = Math.max(MOON_CARD_PAD_PX, Math.min(maxLeft, moonX - MOON_CARD_WIDTH / 2));
+        const maxLeft = width - cardWidth - MOON_CARD_PAD_PX;
+        cardLeft = Math.max(MOON_CARD_PAD_PX, Math.min(maxLeft, moonX - cardWidth / 2));
     }
 
     return (
@@ -728,6 +730,7 @@ export default function TideChart({ latitude }: { latitude?: number } = {}) {
                         offsetAt={offsetAt}
                         left={cardLeft}
                         top={MOON_ROW_HEIGHT + MOON_CARD_PAD_PX}
+                        width={cardWidth}
                     />
                 )}
             </Box>

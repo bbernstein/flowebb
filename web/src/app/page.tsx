@@ -14,8 +14,8 @@ import { DEFAULT_LOCATION, GEOLOCATION_FALLBACK_MS } from "@/utils/initialLocati
 import { Station } from "@/types";
 
 const TideInfoContainer = styled(Box)(({}) => ({
-    // Station title + tide card (status, 300 px chart, Now button row).
-    height: "560px",
+    // Station title + tide card (status, 344 px chart with its moon row, Now button row).
+    height: "604px",
     transition: "all 0.3s ease",
     opacity: 1,
     transform: "translateY(0)",
