@@ -251,3 +251,27 @@ func TestDefaultRequestCreatorWithInvalidURL(t *testing.T) {
 		t.Error("expected error for invalid URL, got nil")
 	}
 }
+
+func TestHandler_CachesParsedQueries(t *testing.T) {
+	handler := NewHandler(&Resolver{}, nil)
+	ctx := context.Background()
+	query := "query { __typename }"
+
+	_, ok := handler.queryCache.Get(ctx, query)
+	require.False(t, ok, "query must not be cached before it is served")
+
+	response, err := handler.HandleRequest(ctx, events.APIGatewayProxyRequest{
+		Body:       `{"query": "` + query + `"}`,
+		HTTPMethod: "POST",
+	})
+	require.NoError(t, err)
+	assert.Equal(t, 200, response.StatusCode)
+
+	doc, ok := handler.queryCache.Get(ctx, query)
+	require.True(t, ok, "served query must be cached")
+	assert.NotNil(t, doc)
+}
+
+func TestQueryCacheSize(t *testing.T) {
+	assert.Equal(t, 100, queryCacheSize)
+}
