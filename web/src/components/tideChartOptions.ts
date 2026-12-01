@@ -1,7 +1,7 @@
 import type Highcharts from 'highcharts';
 import type { Point } from 'highcharts';
 import { MS_PER_DAY, MS_PER_HOUR, msToPx, PX_PER_HOUR, RenderWindow, YRange, yTicks } from '@/utils/chartScale';
-import { tickIntervalFor, useShortDayLabels as shortDayLabelsFor } from '@/utils/chartZoom';
+import { tickIntervalFor, shortDayLabels } from '@/utils/chartZoom';
 import { formatStationTime, OffsetLookup } from '@/utils/dateTime';
 import { DayData } from '@/utils/tideDays';
 
@@ -161,7 +161,7 @@ export function buildStripOptions(input: StripOptionsInput): Highcharts.Options 
     const pointerTime = input.pointerTime ?? (() => null);
     const pxPerHour = input.pxPerHour ?? PX_PER_HOUR;
     const tickInterval = tickIntervalFor(pxPerHour);
-    const shortDayLabels = shortDayLabelsFor(pxPerHour);
+    const shortDays = shortDayLabels(pxPerHour);
     const predictions = data.predictions ?? [];
     const extremes = data.extremes ?? [];
 
@@ -257,7 +257,7 @@ export function buildStripOptions(input: StripOptionsInput): Highcharts.Options 
                     value: t,
                     zIndex: 2,
                     label: {
-                        text: formatDayLabel(t, offsetAt, shortDayLabels),
+                        text: formatDayLabel(t, offsetAt, shortDays),
                         style: { color: '#757575', fontSize: '12px' },
                         verticalAlign: 'bottom' as const,
                         y: -4,

@@ -5,7 +5,7 @@ import {
     minPxPerHour,
     tickIntervalFor,
     timeAtX,
-    useShortDayLabels,
+    shortDayLabels,
     wheelZoomFactor,
     zoomAround,
 } from '../chartZoom';
@@ -53,8 +53,8 @@ describe('chartZoom', () => {
         expect(tickIntervalFor(6.67)).toBe(12 * MS_PER_HOUR);
         expect(tickIntervalFor(2)).toBeNull();
     });
-    it('useShortDayLabels below 100 px per day', () => {
-        expect(useShortDayLabels(15)).toBe(false);
-        expect(useShortDayLabels(4)).toBe(true);
+    it('shortDayLabels below 100 px per day', () => {
+        expect(shortDayLabels(15)).toBe(false);
+        expect(shortDayLabels(4)).toBe(true);
     });
 });

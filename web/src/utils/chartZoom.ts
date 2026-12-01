@@ -66,5 +66,5 @@ export const tickIntervalFor = (pxPerHour: number): number | null => {
 export const SHORT_DAY_LABEL_BELOW_PX = 100;
 
 /** Plain function (not a hook): true when a day is narrower than 100 px. */
-export const useShortDayLabels = (pxPerHour: number): boolean =>
+export const shortDayLabels = (pxPerHour: number): boolean =>
     msToPx(24 * MS_PER_HOUR, pxPerHour) < SHORT_DAY_LABEL_BELOW_PX;
