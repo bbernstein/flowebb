@@ -1,6 +1,6 @@
 # Draggable, fixed-scale tide chart (design)
 
-**Status:** approach picked by owner (A: sliding Highcharts strip); builder check done; design awaiting owner approval
+**Status:** approved by owner 2026-11-30; implemented on branch web/draggable-tide-chart
 **Date:** 2026-11-30
 **Platform:** web only (no schema, backend, or infra change)
 **Follow-ups:** #32 (zoom), #33 (date jump)
@@ -140,9 +140,10 @@ would be a separate later project.
 
 - Pointer Events on the viewport (`pointerdown/move/up/cancel`, with
   `setPointerCapture`), covering mouse, pen, and touch with one code path.
-- CSS `touch-action: pan-y` on the viewport: the browser keeps vertical
-  swipes for page scroll, and horizontal swipes come to us. This is required
-  by the "don't trap page scroll" anti-goal.
+- CSS `touch-action: pan-y pinch-zoom` on the viewport: the browser keeps
+  vertical swipes for page scroll and two-finger pinch for page zoom
+  (accessibility), and horizontal swipes come to us. This is required by the
+  "don't trap page scroll" anti-goal.
 - Cursor `grab` / `grabbing` on desktop.
 - During drag: `centerTime -= dx / PX_PER_HOUR × MS_PER_HOUR`. Track recent
   pointer samples (last ~100 ms) to estimate release velocity.

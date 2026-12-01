@@ -24,12 +24,14 @@ and tide data loaded as the user moves.
 - **Rendered window.** The half span is `max(3.5 days, half the viewport + 2
   days)`, aligned to station midnights. The window is recentered when
   `center +/- (half viewport + 1 day)` leaves it. The chart redraws only when
-  the window changes or when data inside the window changes. (The design spec
-  said a fixed 3.5 days each side. A wide viewport needs more, so the span
-  grows with it.)
-- **Momentum.** Releasing a drag glides with exponential decay. Repeated flicks
-  accelerate: a single flick is capped at 2 px/ms, a chained flick at 25 px/ms,
-  with a 1.5x boost for a flick inside a 300 ms chain window.
+  the rendered window, the data inside it, or the y-range changes. The Now line
+  moves each minute without a full redraw: it is removed and re-added as a
+  single plot line. (The design spec said a fixed 3.5 days each side. A wide
+  viewport needs more, so the span grows with it.)
+- **Momentum.** Releasing a drag glides with exponential decay. A single flick
+  is capped at 2 px/ms. Repeated flicks accelerate: a flick in the same
+  direction within 300 ms of the prior glide adds 1.5x that glide's velocity,
+  then is capped at 25 px/ms.
 - **Input.** Horizontal wheel and shift+wheel pan the chart. Ctrl/meta+wheel is
   left alone, reserved for zoom (#32). Arrow keys pan 3 hours and Home
   recenters. A Now button appears when now is more than 1 hour from the center.
