@@ -117,7 +117,6 @@ export default function TideChart() {
     versionRef.current = version;
     /** The data version the strip showed when the zoom began. */
     const frozenVersionRef = useRef(version);
-    const [storedYRange, setYRange] = useState<YRange | null>(null);
     const [showNow, setShowNow] = useState(false);
     const [now, setNow] = useState(() => Date.now());
     const nowRef = useRef(now);
@@ -135,7 +134,6 @@ export default function TideChart() {
     const [viewStation, setViewStation] = useState(station);
     if (viewStation !== station) {
         setViewStation(station);
-        setYRange(null);
         setShowNow(false);
         setWin(renderWindowFor(Date.now(), offsetAt, widthRef.current));
         // The new controller starts at the default scale. The old one was
@@ -292,11 +290,28 @@ export default function TideChart() {
     const { controller } = useChartPan(viewportRef, station, callbacks);
     controllerRef.current = controller;
 
-    const yRange = storedYRange ?? seedYRange;
-    const ready = tideData !== null && yRange !== null;
     // Mid-zoom renders show the data the zoom started with; the settle render
     // picks up everything that arrived.
     const viewVersion = zooming ? frozenVersionRef.current : version;
+
+    // The y-range only grows for a station, starting from the seed range (so
+    // the first render, and the first after a station change, can draw). It
+    // is derived in the same render as the data it covers, so new data and a
+    // grown range reach the chart in one update; unchanged, it keeps its
+    // identity, so the options do too.
+    const grownYRangeRef = useRef<{ station: string | null; range: YRange | null } | null>(null);
+    const yRange = useMemo(() => {
+        void viewVersion;
+        const held = grownYRangeRef.current;
+        const prev = held && held.station === station && held.range ? held.range : seedYRange;
+        const extent = heightExtent();
+        const grown = computeYRange(prev, extent ? [extent.min, extent.max] : []);
+        const range =
+            prev && grown && prev.min === grown.min && prev.max === grown.max ? prev : grown;
+        grownYRangeRef.current = { station, range };
+        return range;
+    }, [viewVersion, heightExtent, seedYRange, station]);
+    const ready = tideData !== null && yRange !== null;
 
     // The controller clamps its scale to the viewport. When it changes the
     // scale while idle it settles (which commits); during a press it does
@@ -325,17 +340,6 @@ export default function TideChart() {
     useEffect(() => {
         prefetchAround(controller.center);
     }, [controller, width, prefetchAround]);
-
-    // The range only grows for a station; keep the same object when unchanged.
-    // It starts from the seed range the first render drew with.
-    useEffect(() => {
-        const extent = heightExtent();
-        setYRange((stored) => {
-            const prev = stored ?? seedYRange;
-            const next = computeYRange(prev, extent ? [extent.min, extent.max] : []);
-            return prev && next && prev.min === next.min && prev.max === next.max ? prev : next;
-        });
-    }, [viewVersion, heightExtent, seedYRange]);
 
     useEffect(() => {
         const timer = setInterval(() => {

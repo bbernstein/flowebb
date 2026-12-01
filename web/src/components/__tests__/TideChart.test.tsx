@@ -857,6 +857,55 @@ describe('TideChart', () => {
             expect(hasPointAt(heldDay)).toBe(true);
         });
 
+        /** Serves day 2027-06-14 with a 20 ft height, above station A's range. */
+        const serveHighDay = (highDay: number) =>
+            query.mockImplementation((opts: { variables: Vars }) => {
+                const res = responseFor(opts.variables);
+                res.data.tides.predictions = res.data.tides.predictions.map((p) =>
+                    p.timestamp >= highDay && p.timestamp < highDay + MS_PER_DAY
+                        ? { ...p, height: 20 }
+                        : p,
+                );
+                return Promise.resolve(res);
+            });
+        const overlayTop = () => {
+            const labels = screen.getAllByTestId('y-axis-label');
+            return labels[labels.length - 1].textContent;
+        };
+
+        it('held data that grows the y-range settles in exactly one redraw', async () => {
+            render(ui());
+            await flush();
+            const highDay = ts('2027-06-14T00:00:00Z');
+            serveHighDay(highDay);
+            ctrlWheel(100);
+            await flush();
+            const yMax0 = mockCapture.options.yAxis.max;
+            expect(yMax0).toBeLessThan(20);
+            act(() => mockDays.ensureRange!(highDay + 6 * HOUR, highDay + 7 * HOUR));
+            await flush();
+            const before = mockCapture.renders;
+
+            await settleWheel();
+            // Data, window, scale, and the grown y-range in one chart update.
+            expect(mockCapture.renders).toBe(before + 1);
+            expect(mockCapture.options.yAxis.max).toBeGreaterThanOrEqual(20);
+            expect(overlayTop()).toBe(`${mockCapture.options.yAxis.tickPositions.at(-1)} ft`);
+        });
+
+        it('idle data that grows the y-range redraws once per arrival', async () => {
+            render(ui());
+            await flush();
+            const highDay = ts('2027-06-14T00:00:00Z');
+            serveHighDay(highDay);
+            const before = mockCapture.renders;
+            act(() => mockDays.ensureRange!(highDay + 6 * HOUR, highDay + 7 * HOUR));
+            await flush();
+            // The loading mark re-renders without a chart update; the arrival is one update.
+            expect(mockCapture.renders).toBe(before + 1);
+            expect(mockCapture.options.yAxis.max).toBeGreaterThanOrEqual(20);
+        });
+
         it('a pinch that takes over a wheel zoom keeps holding data until it ends', async () => {
             render(ui());
             await flush();
