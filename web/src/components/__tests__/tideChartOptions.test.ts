@@ -477,3 +477,41 @@ describe('loaded-data hover checks', () => {
         });
     });
 });
+
+describe('buildStripOptions zoom scale', () => {
+    const preds = buildPredictions('2027-03-14T06:00:00Z', '2027-03-15T06:00:00Z', () => -18000);
+    const span = preds[preds.length - 1].timestamp - preds[0].timestamp;
+    const dayStart = ts('2027-03-14T05:00:00Z');
+    const make = (overrides: Partial<StripOptionsInput> = {}) =>
+        optionsFor(preds, [], -18000, { dayStarts: [dayStart], ...overrides });
+
+    it('defaults to 15 px/hour and 6-hour labeled ticks', () => {
+        const o = make();
+        expect(o.chart.width).toBe(msToPx(span));
+        expect(o.xAxis.tickInterval).toBe(6 * MS_PER_HOUR);
+        expect(o.xAxis.labels.enabled).not.toBe(false);
+    });
+
+    it('zoomed: width follows the scale; 12-hour ticks at 10 px/h', () => {
+        const o = make({ pxPerHour: 10 });
+        expect(o.chart.width).toBe(msToPx(span, 10));
+        expect(o.xAxis.tickInterval).toBe(12 * MS_PER_HOUR);
+    });
+
+    it('week view: no hour labels, short day captions', () => {
+        const o = make({ pxPerHour: 2 });
+        expect(o.xAxis.labels.enabled).toBe(false);
+        const dayLine = o.xAxis.plotLines.find((p: any) => p.id?.startsWith('day-'));
+        expect(dayLine.label.text).toMatch(/^[A-Z][a-z]{2} \d{1,2}$/);
+    });
+
+    it('week view hides x tick marks; hour-tick scales keep the default', () => {
+        expect(make({ pxPerHour: 2 }).xAxis.tickWidth).toBe(0);
+        expect(make().xAxis.tickWidth).toBe(1);
+        expect(make({ pxPerHour: 10 }).xAxis.tickWidth).toBe(1);
+    });
+
+    it('formatDayLabel short form', () => {
+        expect(formatDayLabel(Date.UTC(2026, 11, 1, 8), () => -8 * 3600, true)).toBe('Tue 1');
+    });
+});

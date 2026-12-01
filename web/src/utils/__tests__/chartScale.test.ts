@@ -81,4 +81,17 @@ describe('chartScale', () => {
         expect(needsRewindow(w, 29 * MS_PER_HOUR, 300)).toBe(true);
         expect(needsRewindow(w, 71 * MS_PER_HOUR, 300)).toBe(true);
     });
+    it('converts at a given scale', () => {
+        expect(msToPx(MS_PER_HOUR, 2)).toBe(2);
+        expect(pxToMs(2, 2)).toBe(MS_PER_HOUR);
+        expect(stripTranslateX(0, 10 * MS_PER_HOUR, 300, 3)).toBe(150 - 30);
+    });
+    it('render window grows in time when zoomed out', () => {
+        const center = Date.parse('2027-01-10T17:00:00Z');
+        const w15 = renderWindowFor(center, est, 300);
+        const w2 = renderWindowFor(center, est, 300, 300 / 168);
+        expect(w2.endTime - w2.startTime).toBeGreaterThan(w15.endTime - w15.startTime);
+        // the viewport (7 days) plus 1 day each side fits
+        expect(needsRewindow(w2, center, 300, 300 / 168)).toBe(false);
+    });
 });

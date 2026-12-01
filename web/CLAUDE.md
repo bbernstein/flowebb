@@ -74,5 +74,6 @@ Key decisions:
 - [0007: Map waits for the stored location and fits bounds to the click plus stations](../docs/decisions/0007-map-loading-and-bounds.md)
 - [0040: The web chart labels each time with the offset implied by its own localTime](../docs/decisions/0040-web-chart-offset-from-local-time.md)
 - [0042: The tide chart is a draggable, fixed-scale strip with a per-day client cache](../docs/decisions/0042-draggable-fixed-scale-tide-chart.md)
+- [0043: The tide chart is zoomable between 15 px/hour and a week per screen](../docs/decisions/0043-zoomable-tide-chart.md)
 - [0012: Highcharts for the tide chart; accessibility module currently disabled](../docs/decisions/0012-highcharts-tide-chart-accessibility.md)
 - [0006: Use Material UI for web components, not Tailwind or shadcn/ui](../docs/decisions/0006-mui-component-library.md)

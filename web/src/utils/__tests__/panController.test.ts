@@ -1,15 +1,18 @@
 import { MS_PER_DAY, MS_PER_HOUR, PAN_LIMIT_MS, pxToMs } from '@/utils/chartScale';
+import { timeAtX } from '@/utils/chartZoom';
 import { predictStopDistance } from '@/utils/momentum';
 import {
     DRAG_THRESHOLD_PX,
     KEY_ANIM_MS,
     KEY_PAN_MS,
+    KEY_ZOOM_FACTOR,
     PanCallbacks,
     PanClock,
     PanController,
     RECENTER_ANIM_MS,
     RECENTER_JUMP_THRESHOLD_MS,
     RECENTER_JUMP_TO_MS,
+    WHEEL_SETTLE_MS,
 } from '@/utils/panController';
 
 const NOW = Date.UTC(2026, 10, 30, 12, 0, 0);
@@ -56,6 +59,7 @@ const makeCallbacks = () => ({
     onGlideTarget: jest.fn<void, [number]>(),
     onDragStart: jest.fn<void, []>(),
     onFollowingChange: jest.fn<void, [boolean]>(),
+    onZoomStart: jest.fn<void, []>(),
 });
 
 type Callbacks = ReturnType<typeof makeCallbacks> & PanCallbacks;
@@ -64,6 +68,7 @@ const setup = (initialCenter = NOW) => {
     const clock = new FakeClock();
     const cb: Callbacks = makeCallbacks();
     const c = new PanController(initialCenter, cb, clock);
+    c.setViewportWidth(300);
     return { clock, cb, c };
 };
 
@@ -251,7 +256,7 @@ describe('PanController', () => {
         expect(cb.onSettle).toHaveBeenCalledTimes(1);
     });
 
-    it('horizontal wheel pans forward and is consumed; vertical wheel and ctrl-wheel are not; shift+vertical pans', () => {
+    it('horizontal wheel pans forward and is consumed; vertical wheel is not; ctrl/meta wheel is consumed for zoom; shift+vertical pans', () => {
         const { c, cb } = setup();
         expect(c.wheel(30, 0, noMods)).toBe(true);
         expect(c.center).toBe(NOW + 2 * MS_PER_HOUR);
@@ -260,8 +265,8 @@ describe('PanController', () => {
 
         expect(c.wheel(0, 30, noMods)).toBe(false);
         expect(c.wheel(2, 30, noMods)).toBe(false); // mostly vertical
-        expect(c.wheel(30, 0, { ...noMods, ctrl: true })).toBe(false);
-        expect(c.wheel(30, 0, { ...noMods, meta: true })).toBe(false);
+        expect(c.wheel(30, 0, { ...noMods, ctrl: true })).toBe(true);
+        expect(c.wheel(30, 0, { ...noMods, meta: true })).toBe(true);
         expect(c.wheel(0, 0, noMods)).toBe(false);
         expect(c.center).toBe(NOW + 2 * MS_PER_HOUR);
 
@@ -326,6 +331,240 @@ describe('PanController', () => {
             // The animation replaced the wheel settle.
             jest.advanceTimersByTime(500);
             expect(cb.onSettle).not.toHaveBeenCalled();
+        });
+    });
+
+    describe('zoom', () => {
+        beforeEach(() => jest.useFakeTimers());
+        afterEach(() => jest.useRealTimers());
+
+        it('starts at 15 px/hour', () => {
+            expect(setup().c.scale).toBe(15);
+        });
+
+        it('ctrl-wheel zooms out around the cursor, then settles once', () => {
+            const { c, cb } = setup();
+            const anchor = timeAtX(c.center, 60, 300, 15);
+            expect(c.wheel(0, 100, { ...noMods, ctrl: true }, 60)).toBe(true);
+            expect(cb.onZoomStart).toHaveBeenCalledTimes(1);
+            expect(c.scale).toBeCloseTo(15 / 1.2);
+            expect(timeAtX(c.center, 60, 300, c.scale)).toBeCloseTo(anchor, -1);
+            c.wheel(0, 100, { ...noMods, ctrl: true }, 60);
+            expect(cb.onZoomStart).toHaveBeenCalledTimes(1);
+            expect(c.isZooming()).toBe(true);
+            jest.advanceTimersByTime(WHEEL_SETTLE_MS);
+            expect(c.isZooming()).toBe(false);
+            expect(cb.onSettle).toHaveBeenCalledTimes(1);
+            expect(c.following).toBe(false);
+        });
+
+        it('pinch: zoomStart cancels a glide without momentum; update follows the anchor; end settles', () => {
+            const { c, cb, clock } = setup();
+            flick(c, clock);
+            expect(c.isGliding()).toBe(true);
+            c.zoomStart(100);
+            expect(c.isGliding()).toBe(false);
+            expect(clock.pending).toBe(0);
+            const anchor = timeAtX(c.center, 100, 300, 15);
+            c.zoomUpdate(0.5, 100);
+            expect(c.scale).toBe(7.5);
+            expect(timeAtX(c.center, 100, 300, 7.5)).toBeCloseTo(anchor, -1);
+            c.zoomUpdate(0.5, 140); // fingers moved right together: pans
+            expect(timeAtX(c.center, 140, 300, 7.5)).toBeCloseTo(anchor, -1);
+            c.zoomEnd();
+            expect(cb.onSettle).toHaveBeenLastCalledWith(c.center);
+            expect(c.isZooming()).toBe(false);
+        });
+
+        it('zoom clamps to [week per viewport, 15]', () => {
+            const { c } = setup();
+            c.zoomStart(150);
+            c.zoomUpdate(100, 150);
+            expect(c.scale).toBe(15);
+            c.zoomUpdate(0.001, 150);
+            expect(c.scale).toBeCloseTo(300 / 168);
+        });
+
+        it('zoom anchored at the center keeps following', () => {
+            const { c } = setup();
+            c.zoomStart(150);
+            c.zoomUpdate(0.5, 150);
+            c.zoomEnd();
+            expect(c.following).toBe(true);
+        });
+
+        it('+/- keys zoom around the center and settle immediately', () => {
+            const { c, cb } = setup();
+            expect(c.key('-')).toBe(true);
+            expect(c.scale).toBeCloseTo(15 / KEY_ZOOM_FACTOR);
+            expect(cb.onSettle).toHaveBeenCalledTimes(1);
+            expect(c.key('=')).toBe(true);
+            expect(c.scale).toBeCloseTo(15);
+            expect(c.following).toBe(true);
+        });
+
+        it('a flick covers more time when zoomed out', () => {
+            const a = setup();
+            flick(a.c, a.clock);
+            a.clock.flushFrames(5000);
+            const b = setup();
+            b.c.key('-');
+            b.c.key('-');
+            flick(b.c, b.clock);
+            b.clock.flushFrames(5000);
+            expect(Math.abs(b.c.center - NOW)).toBeGreaterThan(Math.abs(a.c.center - NOW) * 2);
+        });
+
+        it('arrow keys pan farther when zoomed out', () => {
+            const { c, clock } = setup();
+            c.key('-');
+            c.key('ArrowRight');
+            clock.flushFrames(KEY_ANIM_MS + 32);
+            expect(c.center - NOW).toBeCloseTo(KEY_PAN_MS * KEY_ZOOM_FACTOR, -3);
+        });
+
+        it('setViewportWidth re-clamps the scale and settles', () => {
+            const { c, cb } = setup();
+            c.zoomStart(150);
+            c.zoomUpdate(0.01, 150);
+            c.zoomEnd(); // 300/168
+            cb.onSettle.mockClear();
+            c.setViewportWidth(1200);
+            expect(c.scale).toBeCloseTo(1200 / 168);
+            expect(cb.onSettle).toHaveBeenCalledTimes(1);
+        });
+
+        it('zoom near the pan bound clamps the center', () => {
+            const { c } = setup(NOW + PAN_LIMIT_MS);
+            c.zoomStart(299);
+            c.zoomUpdate(0.2, 0);
+            expect(Number.isFinite(c.center)).toBe(true);
+            expect(c.center).toBeLessThanOrEqual(NOW + PAN_LIMIT_MS);
+        });
+
+        it('+ and _ zoom like = and -; zoom keys are consumed and ignored during a drag', () => {
+            const { c, cb } = setup();
+            expect(c.key('_')).toBe(true);
+            expect(c.scale).toBeCloseTo(15 / KEY_ZOOM_FACTOR);
+            expect(c.key('+')).toBe(true);
+            expect(c.scale).toBeCloseTo(15);
+            c.pointerDown(0);
+            c.pointerMove(30);
+            expect(c.key('-')).toBe(true);
+            expect(c.scale).toBe(15);
+            expect(cb.onSettle).toHaveBeenCalledTimes(2);
+        });
+
+        it('ctrl-wheel during a drag, or with no deltaY, is consumed and ignored', () => {
+            const { c, cb } = setup();
+            expect(c.wheel(0, 0, { ...noMods, ctrl: true })).toBe(true);
+            expect(c.isZooming()).toBe(false);
+            c.pointerDown(0);
+            c.pointerMove(30);
+            expect(c.wheel(0, 100, { ...noMods, meta: true }, 60)).toBe(true);
+            expect(c.scale).toBe(15);
+            expect(c.isDragging()).toBe(true);
+            expect(cb.onZoomStart).not.toHaveBeenCalled();
+        });
+
+        it('ctrl-wheel anchors at the viewport center by default and keeps following', () => {
+            const { c } = setup();
+            c.wheel(0, 100, { ...noMods, ctrl: true });
+            expect(c.center).toBe(NOW);
+            expect(c.following).toBe(true);
+        });
+
+        it('zoomUpdate and zoomEnd do nothing unless a pinch is active', () => {
+            const { c, cb } = setup();
+            c.zoomUpdate(0.5, 150);
+            c.zoomEnd();
+            expect(c.scale).toBe(15);
+            expect(cb.onSettle).not.toHaveBeenCalled();
+            // A wheel-zoom burst is not driven by zoomUpdate/zoomEnd.
+            c.wheel(0, 100, { ...noMods, ctrl: true }, 60);
+            const s = c.scale;
+            c.zoomUpdate(0.5, 150);
+            c.zoomEnd();
+            expect(c.scale).toBe(s);
+            expect(c.isZooming()).toBe(true);
+            expect(cb.onSettle).not.toHaveBeenCalled();
+        });
+
+        it('a press during a pinch interrupts it, and its tap settles', () => {
+            const { c, cb } = setup();
+            c.zoomStart(100);
+            c.zoomUpdate(0.5, 100);
+            c.pointerDown(10);
+            expect(c.isZooming()).toBe(false);
+            expect(cb.onSettle).not.toHaveBeenCalled();
+            c.pointerUp(10);
+            expect(cb.onSettle).toHaveBeenCalledTimes(1);
+        });
+
+        it('a pinch during a wheel-zoom burst cancels the burst settle', () => {
+            const { c, cb } = setup();
+            c.wheel(0, 100, { ...noMods, ctrl: true }, 60);
+            c.zoomStart(150);
+            expect(cb.onZoomStart).toHaveBeenCalledTimes(2);
+            jest.advanceTimersByTime(WHEEL_SETTLE_MS * 2);
+            expect(c.isZooming()).toBe(true);
+            expect(cb.onSettle).not.toHaveBeenCalled();
+            c.zoomEnd();
+            expect(cb.onSettle).toHaveBeenCalledTimes(1);
+        });
+
+        it('setViewportWidth does not settle while moving or when the scale is unchanged', () => {
+            const { c, cb } = setup();
+            c.setViewportWidth(600);
+            expect(cb.onSettle).not.toHaveBeenCalled();
+            c.zoomStart(150);
+            c.zoomUpdate(0.01, 150);
+            c.setViewportWidth(1200);
+            expect(c.scale).toBeCloseTo(1200 / 168);
+            expect(cb.onSettle).not.toHaveBeenCalled();
+        });
+
+        it('recenter jump threshold and distance scale with zoom', () => {
+            const { c, cb } = setup(NOW - 2 * MS_PER_DAY);
+            c.key('-'); // 1.5x more time per px: threshold 36 h, jump to 9 h
+            cb.onMove.mockClear();
+            c.recenter();
+            expect(cb.onMove).toHaveBeenCalledWith(NOW - 9 * MS_PER_HOUR);
+
+            const near = setup(NOW - 30 * MS_PER_HOUR);
+            near.c.key('-');
+            near.cb.onMove.mockClear();
+            near.c.recenter();
+            expect(near.cb.onMove).not.toHaveBeenCalled();
+        });
+
+        it('a zoom key during a recenter finishes the recenter on now, then zooms', () => {
+            const { c, clock, cb } = setup(NOW - 3 * MS_PER_HOUR);
+            c.pointerDown(0);
+            c.pointerMove(30);
+            c.pointerUp(30);
+            clock.flushFrames(2_000);
+            c.recenter();
+            expect(c.following).toBe(true);
+            clock.flushFrames(RECENTER_ANIM_MS / 4);
+            expect(c.center).not.toBe(NOW); // still animating
+            cb.onSettle.mockClear();
+            c.key('-');
+            expect(c.center).toBe(NOW);
+            expect(c.following).toBe(true);
+            expect(c.scale).toBeCloseTo(15 / KEY_ZOOM_FACTOR);
+            expect(cb.onSettle).toHaveBeenLastCalledWith(NOW);
+            // The cancelled animation does not move the center afterwards.
+            clock.flushFrames(RECENTER_ANIM_MS);
+            expect(c.center).toBe(NOW);
+        });
+
+        it('recenter keeps the scale', () => {
+            const { c } = setup();
+            c.key('-');
+            const s = c.scale;
+            c.recenter();
+            expect(c.scale).toBe(s);
         });
     });
 
