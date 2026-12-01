@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { useApolloClient } from '@apollo/client';
 import { TIDE_QUERY, TideData } from '@/context/TideContext';
 import { buildOffsetLookup, OffsetLookup } from '@/utils/dateTime';
@@ -22,7 +22,9 @@ export const RETRY_DELAY_MS = 10_000;
 export interface TideDays {
     /** Increments whenever days or status change. */
     version: number;
+    /** Live map mutated in place; key re-renders on `version`, not on its identity. */
     status: ReadonlyMap<string, DayStatus>;
+    /** Stable identity; always reflects the current cache. */
     offsetAt: OffsetLookup;
     ensureRange(startTime: number, endTime: number): void;
     /** Merged, sorted points within [startTime, endTime]. */
@@ -45,7 +47,12 @@ export function useTideDays(stationId: string | null, rawSeed: TideData | null):
     const errorAtRef = useRef(new Map<string, number>());
     const stationRef = useRef<string | null>(stationId);
     const mountedRef = useRef(true);
-    const offsetRef = useRef<OffsetLookup>(() => 0);
+    const seedOffsetRef = useRef(0);
+    const dataVersionRef = useRef(0);
+    const lookupRef = useRef<{ dataVersion: number; lookup: OffsetLookup }>({
+        dataVersion: -1,
+        lookup: () => 0,
+    });
 
     // Reset synchronously so no render sees another station's data.
     if (stationRef.current !== stationId) {
@@ -53,6 +60,7 @@ export function useTideDays(stationId: string | null, rawSeed: TideData | null):
         daysRef.current.clear();
         statusRef.current.clear();
         errorAtRef.current.clear();
+        dataVersionRef.current++;
         setVersion((v) => v + 1);
     }
 
@@ -68,6 +76,7 @@ export function useTideDays(stationId: string | null, rawSeed: TideData | null):
     }, []);
 
     const mergeInto = useCallback((split: Map<string, DayData>) => {
+        dataVersionRef.current++;
         for (const [key, day] of split) {
             daysRef.current.set(key, mergeDay(daysRef.current.get(key), day));
         }
@@ -84,22 +93,27 @@ export function useTideDays(stationId: string | null, rawSeed: TideData | null):
         bump();
     }, [seed, mergeInto, bump]);
 
-    const seedOffset = seed?.timeZoneOffsetSeconds ?? 0;
-    const offsetAt = useMemo(() => {
-        const points: Array<{ timestamp: number; localTime: string }> = [];
-        for (const day of daysRef.current.values()) {
-            points.push(...day.predictions, ...day.extremes);
+    seedOffsetRef.current = seed?.timeZoneOffsetSeconds ?? 0;
+    // Stable identity; rebuilds its lookup lazily when the cache has changed.
+    const offsetAt = useCallback<OffsetLookup>((t) => {
+        if (lookupRef.current.dataVersion !== dataVersionRef.current) {
+            const points: Array<{ timestamp: number; localTime: string }> = [];
+            for (const day of daysRef.current.values()) {
+                points.push(...day.predictions, ...day.extremes);
+            }
+            lookupRef.current = {
+                dataVersion: dataVersionRef.current,
+                lookup: buildOffsetLookup(points, seedOffsetRef.current),
+            };
         }
-        return buildOffsetLookup(points, seedOffset);
-        // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, [version, seedOffset]);
-    offsetRef.current = offsetAt;
+        return lookupRef.current.lookup(t);
+    }, []);
 
     const ensureRange = useCallback(
         (startTime: number, endTime: number) => {
             const station = stationRef.current;
             if (!station) return;
-            const offset = offsetRef.current;
+            const offset = offsetAt;
             const keys = dayKeysBetween(dayKeyAt(startTime, offset), dayKeyAt(endTime, offset));
             const now = Date.now();
             const missing = keys.filter((key) => {
@@ -143,12 +157,12 @@ export function useTideDays(stationId: string | null, rawSeed: TideData | null):
             }
             bump();
         },
-        [client, mergeInto, bump],
+        [client, mergeInto, bump, offsetAt],
     );
 
     const pointsBetween = useCallback(
         (startTime: number, endTime: number): DayData => {
-            const offset = offsetRef.current;
+            const offset = offsetAt;
             const first = addDays(dayKeyAt(startTime, offset), -1);
             const last = addDays(dayKeyAt(endTime, offset), 1);
             const predictions = [];
@@ -167,7 +181,7 @@ export function useTideDays(stationId: string | null, rawSeed: TideData | null):
             extremes.sort((a, b) => a.timestamp - b.timestamp);
             return { predictions, extremes };
         },
-        [],
+        [offsetAt],
     );
 
     const allHeights = useCallback((): number[] => {

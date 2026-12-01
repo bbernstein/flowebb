@@ -122,6 +122,39 @@ describe('useTideDays', () => {
         expect(result.current.offsetAt(NOW)).toBe(0);
     });
 
+    it('keeps offsetAt and ensureRange identities stable after a fetch', async () => {
+        const { result } = renderHook(() => useTideDays('A', null), { wrapper });
+        const { offsetAt, ensureRange, pointsBetween, allHeights } = result.current;
+        act(() => result.current.ensureRange(NOW, NOW + DAY));
+        await flush();
+        expect(result.current.status.get('2027-06-10')).toBe('loaded');
+        expect(result.current.offsetAt).toBe(offsetAt);
+        expect(result.current.ensureRange).toBe(ensureRange);
+        expect(result.current.pointsBetween).toBe(pointsBetween);
+        expect(result.current.allHeights).toBe(allHeights);
+    });
+
+    it('offsetAt reflects merged data without waiting for a render', async () => {
+        const { result } = renderHook(() => useTideDays('A', null), { wrapper });
+        // Station at -5h: localTime is 5h behind the instant.
+        const t = NOW;
+        query.mockResolvedValueOnce({
+            data: {
+                tides: {
+                    ...makeSeed(0, 0),
+                    predictions: [{ timestamp: t, localTime: wall(t - 5 * 3600000), height: 1 }],
+                    extremes: [],
+                },
+            },
+        });
+        const { offsetAt } = result.current;
+        expect(offsetAt(t)).toBe(0);
+        await act(async () => {
+            result.current.ensureRange(NOW, NOW);
+        });
+        expect(offsetAt(t)).toBe(-18000);
+    });
+
     it('does not retry an errored day before RETRY_DELAY_MS', async () => {
         query.mockRejectedValue(new Error('boom'));
         const { result } = renderHook(() => useTideDays('A', null), { wrapper });
