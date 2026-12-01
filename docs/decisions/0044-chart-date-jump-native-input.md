@@ -15,12 +15,20 @@ and [0043](0043-zoomable-tide-chart.md).
 
 - **Control.** An icon button (`aria-label="Jump to date"`) is always visible and
   sits at the right edge of the row under the chart; the Now button appears to
-  its left, so the calendar never moves under the finger. It opens a
-  visually hidden native `<input type="date">` with `showPicker()`. Where
-  `showPicker` is missing or throws, it falls back to `focus()` then `click()`.
-  The input is rendered, not `display: none`, because `showPicker` needs a
-  rendered input.
-- **Preset and range.** On open, the input's value is the station-local day
+  its left, so the calendar never moves under the finger. A transparent native
+  `<input type="date">` covers the icon, so a tap or click lands on the input
+  itself. iOS Safari then opens its picker natively. On iOS, `showPicker()`
+  exists but does nothing and does not throw
+  ([WebKit bug 261703](https://bugs.webkit.org/show_bug.cgi?id=261703)), so a
+  hidden input opened from a button never shows a picker there. The input's
+  click handler also calls `showPicker()`, because on desktop a click on a
+  date input's text only focuses a field. The icon button underneath keeps
+  keyboard access: Enter or Space calls `showPicker()`, with a `focus()` then
+  `click()` fallback where it is missing or throws. (Revised 2026-12-01: the
+  first version hid a 1x1 input and only opened it with `showPicker()`, which
+  did nothing on iPhone.)
+- **Preset and range.** On open (pointer down on the input, or the button's
+  click), the input's value is the station-local day
   at the chart center. `min` and `max` are the station-local days at now minus
   and plus the pan limit (365 days). The change handler recomputes that range
   from the current time and ignores empty, partial, or out-of-range values.
@@ -46,8 +54,11 @@ and [0043](0043-zoomable-tide-chart.md).
 ## Consequences
 
 - The picker's look varies by browser and OS.
-- Older browsers without `showPicker` on date inputs (Firefox < 101, Safari < 16) use the focus/click fallback,
-  which may need a second tap on some browsers.
+- On iOS the picker opens from the native tap, not from `showPicker`. iOS
+  ignores `min` and `max` in its picker, so out-of-range picks are dropped by
+  the change handler.
+- Older desktop browsers without `showPicker` on date inputs (Firefox < 101,
+  Safari < 16) get the browser's default click behaviour on the input.
 - No new dependency and no backend change.
 
 ## Platforms

@@ -1140,6 +1140,52 @@ describe('TideChart', () => {
             expect(click).toHaveBeenCalledTimes(1);
         });
 
+        // iOS Safari: showPicker() is a silent no-op, so the picker only opens
+        // when the tap lands on the date input itself. The input therefore
+        // covers the icon button and must accept pointer events.
+        it('lays the date input over the icon so a tap lands on it (iOS)', async () => {
+            render(ui());
+            await flush();
+            const style = dateInput().style;
+            expect(style.pointerEvents).not.toBe('none');
+            expect(style.position).toBe('absolute');
+            expect(style.inset).toBe('0');
+            expect(style.width).toBe('100%');
+            expect(style.height).toBe('100%');
+        });
+
+        it('presets the centered day and range when the input is pressed, before the picker opens', async () => {
+            render(ui());
+            await flush();
+            fireEvent.pointerDown(dateInput());
+            expect(dateInput().value).toBe('2027-06-10');
+            expect(dateInput().min).toBe('2026-06-10');
+            expect(dateInput().max).toBe('2028-06-09');
+        });
+
+        it('a click on the input calls showPicker (desktop) without re-clicking the input', async () => {
+            const showPicker = jest.fn();
+            proto.showPicker = showPicker;
+            const click = jest.spyOn(HTMLInputElement.prototype, 'click');
+            render(ui());
+            await flush();
+            fireEvent.click(dateInput());
+            expect(showPicker).toHaveBeenCalledTimes(1);
+            expect(click).not.toHaveBeenCalled();
+            click.mockRestore();
+        });
+
+        it('a click on the input tolerates a missing or throwing showPicker', async () => {
+            delete proto.showPicker;
+            render(ui());
+            await flush();
+            expect(() => fireEvent.click(dateInput())).not.toThrow();
+            proto.showPicker = () => {
+                throw new Error('NotAllowedError');
+            };
+            expect(() => fireEvent.click(dateInput())).not.toThrow();
+        });
+
         it('picking a date animates to local noon of that day and loads it', async () => {
             proto.showPicker = jest.fn();
             render(ui());
