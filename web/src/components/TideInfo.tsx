@@ -1,9 +1,9 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Box, Card, CardContent, Chip, CircularProgress, Typography } from '@mui/material';
 import { styled } from '@mui/material/styles';
 import TideChart from "@/components/TideChart";
 import { useTideContext } from '@/context/TideContext';
-import { getStationDayBounds } from '@/utils/dateTime';
+import { buildOffsetLookup, getStationDayBounds } from '@/utils/dateTime';
 
 type TideInfoProps = {
     stationId: string;
@@ -17,7 +17,10 @@ const StyledCard = styled(Card)(({ theme }) => ({
 }));
 
 export function TideInfo({ stationId, timeZoneOffsetSeconds }: TideInfoProps) {
-    const { tideData, loading, error, fetchTideData } = useTideContext();
+    const { tideData: contextData, error, fetchTideData } = useTideContext();
+    // The context keeps the previous station's data while a new station
+    // loads; show it only for this station (same-station refreshes keep the card).
+    const tideData = contextData?.nearestStation === stationId ? contextData : null;
     const [dataFetched, setDataFetched] = useState(false);
 
     useEffect(() => {
@@ -35,11 +38,34 @@ export function TideInfo({ stationId, timeZoneOffsetSeconds }: TideInfoProps) {
         }
     }, [stationId, fetchTideData, timeZoneOffsetSeconds, dataFetched]);
 
-    if (loading) {
-        return <Box display="flex" justifyContent="center" p={ 3 }><CircularProgress/></Box>;
-    }
+    const lastTickRef = useRef<number>(Date.now());
+    // The timer reads the latest data through a ref, so a data update does
+    // not tear down and recreate the interval.
+    const tideDataRef = useRef(tideData);
+    tideDataRef.current = tideData;
+    useEffect(() => {
+        // Check every minute whether we crossed a 6-hour boundary (browser hours) and refresh
+        const timer = setInterval(() => {
+            const now = Date.now();
+            const oldHour = new Date(lastTickRef.current).getHours();
+            const newHour = new Date(now).getHours();
+            lastTickRef.current = now;
+            const latest = tideDataRef.current;
 
-    if (error) {
+            if (Math.floor(oldHour / 6) !== Math.floor(newHour / 6) && latest?.nearestStation) {
+                const offsetAt = buildOffsetLookup(
+                    [...(latest.predictions ?? []), ...(latest.extremes ?? [])],
+                    latest.timeZoneOffsetSeconds
+                );
+                const { startDateTime, endDateTime } = getStationDayBounds(now, offsetAt(now));
+                fetchTideData(latest.nearestStation, startDateTime, endDateTime);
+            }
+        }, 60000);
+
+        return () => clearInterval(timer);
+    }, [fetchTideData]);
+
+    if (error && !tideData) {
         return (
             <StyledCard variant="outlined">
                 <CardContent>

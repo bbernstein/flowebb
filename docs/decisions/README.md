@@ -43,10 +43,11 @@ Each record is listed once, under the platform it mainly constrains. Its
 - [0012: Highcharts for the tide chart; accessibility module currently disabled](0012-highcharts-tide-chart-accessibility.md). Accepted.
 - [0017: Remember the last location and station in browser storage](0017-persist-last-location-and-station.md). Accepted.
 - [0021: Logo is an animated SVG wordmark, "flow" rising and "ebb" receding](0021-animated-wordmark-logo.md). Accepted.
-- [0023: Tide chart "now" marker ticks each minute; range shifts every six hours](0023-tide-chart-live-now-marker.md). Accepted.
+- [0023: Tide chart "now" marker ticks each minute; range shifts every six hours](0023-tide-chart-live-now-marker.md). Accepted (amended by 0042).
 - [0029: Picking a location always selects the nearest station](0029-auto-select-nearest-station.md). Accepted.
 - [0036: A first visit always ends on the map, with a location fallback](0036-first-visit-always-reaches-interactive.md). Accepted.
 - [0040: The web chart labels each time with the offset implied by its own localTime](0040-web-chart-offset-from-local-time.md). Accepted.
+- [0042: The tide chart is a draggable, fixed-scale strip with a per-day client cache](0042-draggable-fixed-scale-tide-chart.md). Accepted.
 
 ### WWW
 

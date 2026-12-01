@@ -1,134 +1,759 @@
 import React from 'react';
-import { act, render } from '@testing-library/react';
+import { act, fireEvent, render, screen } from '@testing-library/react';
+import { ApolloClient, ApolloProvider } from '@apollo/client';
 import TideChart from '../TideChart';
+import { MS_PER_DAY, msToPx, stripTranslateX } from '@/utils/chartScale';
+import { TideData } from '@/context/TideContext';
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
-let capturedOptions: any = null;
-const mockFetchTideData = jest.fn();
-let mockTideData: any = null;
+// `renders` counts chart updates: the real HighchartsReact is memo'd and calls
+// chart.update on each render, so the mock is memo'd too.
+const mockCapture: { options: any; mounts: number; renders: number } = {
+    options: null,
+    mounts: 0,
+    renders: 0,
+};
+const mockChart = {
+    tooltip: { hide: jest.fn() },
+    xAxis: [{ removePlotLine: jest.fn(), addPlotLine: jest.fn() }],
+    pointer: {} as { chartPosition?: unknown },
+};
+let mockTideData: TideData | null = null;
 
-jest.mock('highcharts-react-official', () => ({
-    __esModule: true,
-    default: (props: { options: unknown }) => {
-        capturedOptions = props.options;
-        return null;
-    },
-}));
+jest.mock('highcharts-react-official', () => {
+    const R = jest.requireActual('react');
+    return {
+        __esModule: true,
+        default: R.memo(R.forwardRef((props: { options: unknown }, ref: unknown) => {
+            mockCapture.options = props.options;
+            mockCapture.renders++;
+            R.useImperativeHandle(ref, () => ({ chart: mockChart }));
+            R.useEffect(() => {
+                mockCapture.mounts++;
+            }, []);
+            return R.createElement('div', { 'data-testid': 'hc' });
+        })),
+    };
+});
 
 jest.mock('@/context/TideContext', () => ({
-    useTideContext: () => ({ tideData: mockTideData, fetchTideData: mockFetchTideData }),
+    ...jest.requireActual('@/context/TideContext'),
+    useTideContext: () => ({
+        tideData: mockTideData,
+        loading: false,
+        error: null,
+        fetchTideData: jest.fn(),
+    }),
 }));
 
-const ts = (iso: string) => new Date(iso).getTime();
+// Records ensureRange calls; the wrapper keeps the hook's stable identity.
+const mockEnsureCalls: Array<[number, number]> = [];
+/** The real (unwrapped) ensureRange from the latest render. */
+const mockDays: { ensureRange: ((a: number, b: number) => void) | null } = { ensureRange: null };
+const mockWrapped = new WeakMap<object, (a: number, b: number) => void>();
+jest.mock('@/hooks/useTideDays', () => {
+    const actual = jest.requireActual('@/hooks/useTideDays');
+    return {
+        ...actual,
+        useTideDays: (...args: unknown[]) => {
+            const days = actual.useTideDays(...args);
+            mockDays.ensureRange = days.ensureRange;
+            let wrapped = mockWrapped.get(days.ensureRange);
+            if (!wrapped) {
+                wrapped = (a: number, b: number) => {
+                    mockEnsureCalls.push([a, b]);
+                    days.ensureRange(a, b);
+                };
+                mockWrapped.set(days.ensureRange, wrapped);
+            }
+            return { ...days, ensureRange: wrapped };
+        },
+    };
+});
 
-// Predictions every 6 minutes, with localTime derived from the chosen offset
-// so the fixtures carry correct station wall clocks.
-function buildPredictions(fromIso: string, toIso: string, offsetFor: (t: number) => number) {
-    const out = [];
-    for (let t = ts(fromIso); t <= ts(toIso); t += 6 * 60 * 1000) {
-        const wall = new Date(t + offsetFor(t) * 1000).toISOString().slice(0, 19);
-        out.push({ timestamp: t, localTime: wall, height: 5 });
+// jsdom has no PointerEvent.
+class FakePointerEvent extends MouseEvent {
+    pointerId: number;
+    isPrimary: boolean;
+    pointerType: string;
+    constructor(type: string, init: PointerEventInit = {}) {
+        super(type, init);
+        this.pointerId = init.pointerId ?? 1;
+        this.isPrimary = init.isPrimary ?? true;
+        this.pointerType = init.pointerType ?? 'mouse';
     }
-    return out;
 }
 
-const makeTideData = (overrides: object) => ({
-    timestamp: 0,
-    localTime: '',
+const ts = (iso: string) => new Date(iso).getTime();
+const HOUR = 3_600_000;
+const NOW = ts('2027-06-10T12:00:00Z');
+const wall = (t: number) => new Date(t).toISOString().slice(0, 19);
+
+// Stations at UTC offset 0, so wall clock equals UTC. Station B has a much
+// smaller tide range than station A.
+const heightFor = (station: string, t: number) =>
+    station === 'A' ? 5 + 4 * Math.sin(t / (2 * HOUR)) : 2 + 0.5 * Math.sin(t / (2 * HOUR));
+
+const pointsFor = (station: string, from: number, to: number, inclusive = true) => {
+    const out = [];
+    for (let t = from; inclusive ? t <= to : t < to; t += HOUR / 2) {
+        out.push({ timestamp: t, localTime: wall(t), height: heightFor(station, t) });
+    }
+    return out;
+};
+
+const makeSeed = (station: string): TideData => ({
+    timestamp: NOW,
+    localTime: wall(NOW),
     waterLevel: 5,
     predictedLevel: 5,
-    nearestStation: '8443970',
-    location: 'Boston',
+    nearestStation: station,
+    location: 'X',
     stationDistance: 0,
     tideType: 'RISING',
     calculationMethod: 'NOAA',
-    predictions: [],
+    predictions: pointsFor(station, NOW - MS_PER_DAY, NOW + MS_PER_DAY),
     extremes: [],
-    timeZoneOffsetSeconds: -18000,
-    ...overrides,
+    timeZoneOffsetSeconds: 0,
 });
 
-const springForward = ts('2027-03-14T07:00:00Z');
-const springOffset = (t: number) => (t < springForward ? -18000 : -14400);
+type Vars = { stationId: string; startDateTime: string; endDateTime: string };
 
-const label = (value: number) => capturedOptions.xAxis.labels.formatter.call({ value });
+const responseFor = (vars: Vars) => ({
+    data: {
+        tides: {
+            ...makeSeed(vars.stationId),
+            predictions: pointsFor(
+                vars.stationId,
+                ts(vars.startDateTime + 'Z'),
+                ts(vars.endDateTime + 'Z'),
+                false,
+            ),
+        },
+    },
+});
 
-describe('TideChart station offset per point', () => {
+const transformX = (): number => {
+    const m = /translate3d\((-?[\d.e+-]+)px/.exec(screen.getByTestId('tide-strip').style.transform);
+    if (!m) throw new Error(`no transform: ${screen.getByTestId('tide-strip').style.transform}`);
+    return Number(m[1]);
+};
+
+const flush = () => act(async () => {});
+
+describe('TideChart', () => {
+    const originalPointerEvent = window.PointerEvent;
+    let query: jest.Mock;
+    let client: ApolloClient<unknown>;
+
+    const ui = () => (
+        <ApolloProvider client={client}>
+            <TideChart />
+        </ApolloProvider>
+    );
+
+    beforeAll(() => {
+        (window as unknown as { PointerEvent: unknown }).PointerEvent = FakePointerEvent;
+    });
+    afterAll(() => {
+        (window as unknown as { PointerEvent: unknown }).PointerEvent = originalPointerEvent;
+    });
+
     beforeEach(() => {
-        capturedOptions = null;
-        mockFetchTideData.mockClear();
-        jest.spyOn(console, 'log').mockImplementation(() => {});
-        mockTideData = makeTideData({
-            predictions: buildPredictions('2027-03-14T06:00:00Z', '2027-03-14T08:00:00Z', springOffset),
-            extremes: [
-                { type: 'HIGH', timestamp: ts('2027-03-14T07:30:00Z'), localTime: '2027-03-14T03:30:00', height: 9 },
-            ],
-        });
+        jest.useFakeTimers();
+        jest.setSystemTime(NOW);
+        jest.spyOn(Element.prototype, 'clientWidth', 'get').mockReturnValue(300);
+        mockCapture.options = null;
+        mockCapture.mounts = 0;
+        mockCapture.renders = 0;
+        mockEnsureCalls.length = 0;
+        mockChart.tooltip.hide.mockClear();
+        mockChart.xAxis[0].removePlotLine.mockClear();
+        mockChart.xAxis[0].addPlotLine.mockClear();
+        delete mockChart.pointer.chartPosition;
+        mockTideData = makeSeed('A');
+        query = jest.fn((opts: { variables: Vars }) => Promise.resolve(responseFor(opts.variables)));
+        client = { query } as unknown as ApolloClient<unknown>;
     });
 
     afterEach(() => {
+        jest.useRealTimers();
         jest.restoreAllMocks();
     });
 
-    it('axis labels switch from EST to EDT with no 02:xx', () => {
-        render(<TideChart />);
-        const labels = mockTideData.predictions.map((p: { timestamp: number }) => label(p.timestamp));
-        expect(label(ts('2027-03-14T06:54:00Z'))).toBe('01:54 AM');
-        expect(label(ts('2027-03-14T07:00:00Z'))).toBe('03:00 AM');
-        labels.forEach((l: string) => expect(l).not.toMatch(/^02:/));
+    it('strip width is 15 px/hour over a ~7-day window aligned to station midnights', async () => {
+        render(ui());
+        await flush();
+        const { chart, xAxis } = mockCapture.options;
+        const span = xAxis.max - xAxis.min;
+        expect(chart.width).toBe(msToPx(span));
+        expect([7, 8]).toContain(span / MS_PER_DAY);
+        // UTC-offset station: midnights are whole UTC days.
+        expect(xAxis.min % MS_PER_DAY).toBe(0);
+        expect(xAxis.max % MS_PER_DAY).toBe(0);
+        expect(screen.getByTestId('tide-strip').style.width).toBe(`${msToPx(span)}px`);
     });
 
-    it('extreme tooltip uses the post-change offset', () => {
-        render(<TideChart />);
-        const html = capturedOptions.tooltip.formatter.call({ x: ts('2027-03-14T07:30:00Z'), y: 9 });
-        expect(html).toContain('03:30 AM');
-        expect(html).toContain('HIGH Tide');
+    it('centers now in the viewport', async () => {
+        render(ui());
+        await flush();
+        const start = mockCapture.options.xAxis.min;
+        expect(transformX()).toBeCloseTo(stripTranslateX(start, NOW, 300));
     });
 
-    it('curve tooltip uses the post-change offset', () => {
-        render(<TideChart />);
-        const html = capturedOptions.tooltip.formatter.call({ x: ts('2027-03-14T07:12:00Z'), y: 5 });
-        expect(html).toContain('03:12 AM');
+    it('marks the viewport as a focusable, draggable region', async () => {
+        render(ui());
+        await flush();
+        const vp = screen.getByRole('region', { name: /Tide chart/ });
+        expect(vp).toBe(screen.getByTestId('tide-viewport'));
+        expect(vp.getAttribute('tabindex')).toBe('0');
+        expect(vp.getAttribute('aria-label')).toBe(
+            'Tide chart. Drag or use arrow keys to move through time; Home returns to now.',
+        );
     });
 
-    it('fall-back day keeps the repeated 01:xx hour in order', () => {
-        const fallBack = ts('2027-11-07T06:00:00Z');
-        mockTideData = makeTideData({
-            timeZoneOffsetSeconds: -14400,
-            predictions: [
-                { timestamp: ts('2027-11-07T05:54:00Z'), localTime: '2027-11-07T01:54:00', height: 5 },
-                { timestamp: fallBack, localTime: '2027-11-07T01:00:00', height: 5 },
-            ],
+    it('horizontal wheel pans the strip and calls preventDefault; vertical wheel does not', async () => {
+        render(ui());
+        await flush();
+        const vp = screen.getByTestId('tide-viewport');
+        const x0 = transformX();
+
+        const verticalNotPrevented = fireEvent.wheel(vp, { deltaX: 0, deltaY: 60 });
+        expect(verticalNotPrevented).toBe(true);
+        expect(transformX()).toBeCloseTo(x0);
+
+        const ctrlNotPrevented = fireEvent.wheel(vp, { deltaX: 60, deltaY: 0, ctrlKey: true });
+        expect(ctrlNotPrevented).toBe(true);
+        expect(transformX()).toBeCloseTo(x0);
+
+        const horizontalNotPrevented = fireEvent.wheel(vp, { deltaX: 60, deltaY: 0 });
+        expect(horizontalNotPrevented).toBe(false);
+        expect(transformX()).toBeCloseTo(x0 - 60);
+    });
+
+    it('ArrowRight then settle shows the Now button; clicking it hides it after the animation', async () => {
+        render(ui());
+        await flush();
+        expect(screen.queryByRole('button', { name: 'Now' })).toBeNull();
+
+        const vp = screen.getByTestId('tide-viewport');
+        const x0 = transformX();
+        fireEvent.keyDown(vp, { key: 'ArrowRight' });
+        act(() => {
+            jest.advanceTimersByTime(400);
         });
-        render(<TideChart />);
-        expect(label(ts('2027-11-07T05:54:00Z'))).toBe('01:54 AM');
-        expect(label(fallBack)).toBe('01:00 AM');
+        // Three hours later is 45 px further left.
+        expect(transformX()).toBeCloseTo(x0 - 45);
+        const button = screen.getByRole('button', { name: 'Now' });
+
+        fireEvent.click(button);
+        // Still visible while the recenter animation runs.
+        expect(screen.getByRole('button', { name: 'Now' })).toBeInTheDocument();
+        act(() => {
+            jest.advanceTimersByTime(600);
+        });
+        expect(screen.queryByRole('button', { name: 'Now' })).toBeNull();
+        expect(transformX()).toBeCloseTo(x0);
     });
 
-    describe('refresh window', () => {
-        afterEach(() => {
-            jest.useRealTimers();
-        });
+    it('pointer drag moves the strip and hides the tooltip and crosshair', async () => {
+        render(ui());
+        await flush();
+        const vp = screen.getByTestId('tide-viewport');
+        const x0 = transformX();
 
-        it('uses the offset from the data, not the fallback', () => {
-            const d = new Date('2027-03-15T16:00:00Z');
-            d.setMinutes(0, 0, 0);
-            while (d.getHours() % 6 !== 0) d.setTime(d.getTime() + 3600e3);
-            jest.useFakeTimers().setSystemTime(d.getTime() - 30_000);
+        fireEvent.pointerDown(vp, { clientX: 200, buttons: 1, pointerId: 1 });
+        fireEvent.pointerMove(vp, { clientX: 260, buttons: 1, pointerId: 1 });
+        expect(transformX()).toBeCloseTo(x0 + 60);
+        expect(mockChart.tooltip.hide).toHaveBeenCalledWith(0);
+        expect(mockChart.xAxis[0].removePlotLine).toHaveBeenCalledWith('custom-crosshair');
+        expect(vp.style.cursor).toBe('grabbing');
 
-            mockTideData = makeTideData({
-                timeZoneOffsetSeconds: 36000,
-                predictions: buildPredictions('2027-03-15T15:00:00Z', '2027-03-15T23:00:00Z', () => -14400),
-            });
-            render(<TideChart />);
+        fireEvent.pointerUp(vp, { clientX: 260, buttons: 0, pointerId: 1 });
+        expect(vp.style.cursor).toBe('');
+        expect(transformX()).toBeCloseTo(x0 + 60);
+    });
+
+    it('a flick prefetches around the predicted stop, not on glide frames', async () => {
+        render(ui());
+        await flush();
+        const vp = screen.getByTestId('tide-viewport');
+        const x0 = transformX();
+        const centerOf = ([a, b]: [number, number]) => (a + b) / 2;
+
+        fireEvent.pointerDown(vp, { clientX: 300, buttons: 1, pointerId: 1 });
+        for (const x of [330, 360]) {
             act(() => {
-                jest.advanceTimersByTime(60_000);
+                jest.advanceTimersByTime(16);
             });
-            expect(mockFetchTideData).toHaveBeenCalledWith(
-                '8443970',
-                '2027-03-14T12:00:00',
-                '2027-03-16T12:00:00'
-            );
+            fireEvent.pointerMove(vp, { clientX: x, buttons: 1, pointerId: 1 });
+        }
+        act(() => {
+            jest.advanceTimersByTime(16);
         });
+        mockEnsureCalls.length = 0;
+        fireEvent.pointerUp(vp, { clientX: 390, buttons: 0, pointerId: 1 });
+
+        // Moving right goes back in time: one prefetch, around a stop in the past.
+        expect(mockEnsureCalls).toHaveLength(1);
+        const stop = centerOf(mockEnsureCalls[0]);
+        expect(stop).toBeLessThan(NOW - 24 * HOUR);
+        expect(vp.style.cursor).toBe('');
+
+        // Mid-glide frames (past the 200 ms throttle) fetch nothing more.
+        act(() => {
+            jest.advanceTimersByTime(300);
+        });
+        expect(transformX()).toBeGreaterThan(x0 + 90);
+        expect(mockEnsureCalls).toHaveLength(1);
+
+        // Settling prefetches once more, around where the glide stopped.
+        act(() => {
+            jest.advanceTimersByTime(5000);
+        });
+        expect(mockEnsureCalls).toHaveLength(2);
+        expect(Math.abs(centerOf(mockEnsureCalls[1]) - stop)).toBeLessThan(HOUR);
+        expect(screen.getByRole('button', { name: 'Now' })).toBeInTheDocument();
+        await flush();
+    });
+
+    it('tooltip formatter is suppressed while dragging', async () => {
+        render(ui());
+        await flush();
+        const vp = screen.getByTestId('tide-viewport');
+        const formatter = mockCapture.options.tooltip.formatter;
+        const point = { x: NOW, y: 5 };
+        expect(formatter.call(point)).not.toBe(false);
+        fireEvent.pointerDown(vp, { clientX: 200, buttons: 1, pointerId: 1 });
+        fireEvent.pointerMove(vp, { clientX: 260, buttons: 1, pointerId: 1 });
+        expect(mockCapture.options.tooltip.formatter.call(point)).toBe(false);
+        fireEvent.pointerUp(vp, { clientX: 260, buttons: 0, pointerId: 1 });
+    });
+
+    it('hovering an unloaded gap shows no tooltip; loaded data still does', async () => {
+        // A minimal container, pointer, and axis for the gap guard: chart x is
+        // the time itself here.
+        const chart = mockChart as any;
+        const container = document.createElement('div');
+        chart.container = container;
+        chart.pointer.normalize = (e: MouseEvent) => ({ chartX: e.pageX });
+        chart.pointer.reset = jest.fn();
+        chart.xAxis[0].toValue = (x: number) => x;
+        const hover = (t: number) => {
+            const e = new MouseEvent('mousemove', { bubbles: true });
+            Object.defineProperty(e, 'pageX', { value: t });
+            container.dispatchEvent(e);
+        };
+        const tooltip = () => mockCapture.options.tooltip.formatter.call({ x: NOW, y: 5 });
+        try {
+            render(ui());
+            await flush();
+            hover(NOW + HOUR / 4);
+            expect(tooltip()).not.toBe(false);
+            expect(chart.pointer.reset).not.toHaveBeenCalled();
+
+            // Far past the rendered window: nothing is loaded there.
+            hover(NOW + 60 * MS_PER_DAY);
+            expect(tooltip()).toBe(false);
+            expect(chart.pointer.reset).toHaveBeenCalledWith(false, 0);
+            expect(mockChart.xAxis[0].removePlotLine).toHaveBeenCalledWith('custom-crosshair');
+
+            hover(NOW);
+            expect(tooltip()).not.toBe(false);
+        } finally {
+            delete chart.container;
+            delete chart.pointer.normalize;
+            delete chart.pointer.reset;
+            delete chart.xAxis[0].toValue;
+        }
+    });
+
+    it('chart stays mounted when context tideData changes', async () => {
+        const { rerender } = render(ui());
+        await flush();
+        const hc = screen.getByTestId('hc');
+        expect(mockCapture.mounts).toBe(1);
+
+        mockTideData = { ...makeSeed('A'), waterLevel: 6 };
+        rerender(ui());
+        await flush();
+        expect(screen.getByTestId('hc')).toBe(hc);
+        expect(mockCapture.mounts).toBe(1);
+    });
+
+    it('station change recenters and resets y-range', async () => {
+        const { rerender } = render(ui());
+        await flush();
+        const rangeA = { ...mockCapture.options.yAxis };
+        const vp = screen.getByTestId('tide-viewport');
+
+        // Move away from now so a recenter is visible.
+        fireEvent.wheel(vp, { deltaX: 600, deltaY: 0 });
+        act(() => {
+            jest.advanceTimersByTime(200);
+        });
+        await flush();
+        expect(screen.getByRole('button', { name: 'Now' })).toBeInTheDocument();
+        const callsBefore = query.mock.calls.length;
+
+        mockTideData = makeSeed('B');
+        rerender(ui());
+        await flush();
+
+        const start = mockCapture.options.xAxis.min;
+        expect(transformX()).toBeCloseTo(stripTranslateX(start, NOW, 300));
+        expect(screen.queryByRole('button', { name: 'Now' })).toBeNull();
+
+        const yB = mockCapture.options.yAxis;
+        // Station B's range is much smaller; it was reset, not expanded from A's.
+        expect(yB.max - yB.min).toBeLessThan(rangeA.max - rangeA.min);
+        expect(yB.min).toBeGreaterThan(rangeA.min);
+
+        // New fetches go to station B only, through ensureRange (chunked days, no-cache).
+        const newCalls = query.mock.calls.slice(callsBefore);
+        expect(newCalls.length).toBeGreaterThan(0);
+        for (const [opts] of newCalls) {
+            expect(opts.variables.stationId).toBe('B');
+            expect(opts.fetchPolicy).toBe('no-cache');
+            expect(opts.variables.startDateTime).toMatch(/T00:00:00$/);
+        }
+    });
+
+    it('renders the y-axis overlay labels from the fixed range', async () => {
+        render(ui());
+        await flush();
+        const ticks: number[] = mockCapture.options.yAxis.tickPositions;
+        const labels = screen.getAllByTestId('y-axis-label');
+        expect(labels.map((l) => l.textContent)).toEqual(
+            ticks.map((v, i) => (i === ticks.length - 1 ? `${v} ft` : String(v))),
+        );
+        const top = labels[labels.length - 1];
+        expect(top.textContent).toMatch(/ ft$/);
+        // Labels are placed at the plot y of their value, highest value nearest the top.
+        expect(parseFloat(top.style.top)).toBeLessThan(parseFloat(labels[0].style.top));
+        expect(screen.getByTestId('y-axis-overlay')).toHaveStyle({ pointerEvents: 'none' });
+    });
+
+    it('shows "Couldn\'t load tides" for an errored day', async () => {
+        const failFrom = ts('2027-06-18T00:00:00Z');
+        query.mockImplementation((opts: { variables: Vars }) =>
+            ts(opts.variables.endDateTime + 'Z') > failFrom
+                ? Promise.reject(new Error('boom'))
+                : Promise.resolve(responseFor(opts.variables)),
+        );
+        render(ui());
+        await flush();
+        expect(screen.queryByText("Couldn't load tides")).toBeNull();
+
+        const vp = screen.getByTestId('tide-viewport');
+        // Ten days ahead: 240 hours at 15 px/hour.
+        fireEvent.wheel(vp, { deltaX: 240 * 15, deltaY: 0 });
+        act(() => {
+            jest.advanceTimersByTime(200);
+        });
+        await flush();
+
+        const captions = screen.getAllByText("Couldn't load tides");
+        expect(captions.length).toBeGreaterThan(0);
+        const start = mockCapture.options.xAxis.min;
+        for (const caption of captions) {
+            // Each caption sits at its station-midnight x inside the strip.
+            const days = parseFloat((caption as HTMLElement).style.left) / msToPx(MS_PER_DAY);
+            expect(days % 1).toBeCloseTo(0);
+            expect(start + days * MS_PER_DAY).toBeGreaterThanOrEqual(failFrom);
+            expect(screen.getByTestId('tide-strip')).toContainElement(caption as HTMLElement);
+        }
+    });
+
+    it('follows now each minute and moves the now line', async () => {
+        render(ui());
+        await flush();
+        const x0 = transformX();
+        const options = mockCapture.options;
+        const renders = mockCapture.renders;
+        act(() => {
+            jest.advanceTimersByTime(60_000);
+        });
+        await flush();
+        // The tick moves only the Now plot line: no options rebuild, no chart.update.
+        expect(mockCapture.options).toBe(options);
+        expect(mockCapture.renders).toBe(renders);
+        const axis = mockChart.xAxis[0];
+        expect(axis.removePlotLine).toHaveBeenCalledWith('now-line');
+        expect(axis.addPlotLine).toHaveBeenLastCalledWith(
+            expect.objectContaining({ id: 'now-line', value: NOW + 60_000 }),
+        );
+        // Same line as the initial options draw, only at the new time.
+        expect(axis.addPlotLine.mock.lastCall[0]).toEqual({
+            ...options.xAxis.plotLines[0],
+            value: NOW + 60_000,
+        });
+        // Following: the strip moved one minute (0.25 px) left so now stays centered.
+        expect(transformX()).toBeCloseTo(x0 - 0.25);
+    });
+
+    it('an options rebuild after a tick keeps the now line at the current time', async () => {
+        render(ui());
+        await flush();
+        act(() => {
+            jest.advanceTimersByTime(60_000);
+        });
+        await flush();
+        const options = mockCapture.options;
+        mockChart.xAxis[0].addPlotLine.mockClear();
+
+        // Four days ahead forces a re-window, so the options are rebuilt.
+        fireEvent.wheel(screen.getByTestId('tide-viewport'), { deltaX: 96 * 15, deltaY: 0 });
+        await flush();
+        expect(mockCapture.options).not.toBe(options);
+        const line = mockCapture.options.xAxis.plotLines.find((l: any) => l.id === 'now-line');
+        expect(line.value).toBe(NOW + 60_000);
+        expect(mockChart.xAxis[0].addPlotLine).toHaveBeenLastCalledWith(
+            expect.objectContaining({ id: 'now-line', value: NOW + 60_000 }),
+        );
+    });
+
+    it('keeps the tooltip inside the visible viewport, following the strip', async () => {
+        render(ui());
+        await flush();
+        const ctx = { chart: { plotLeft: 0, plotTop: 16, get: () => undefined } };
+        const t = NOW + HOUR / 4; // not on a fetched point, so no extreme lookup matters
+        const position = (plotX: number) =>
+            mockCapture.options.tooltip.positioner.call(ctx, 80, 40, { x: t, plotX, plotY: 100 });
+
+        // Visible chart x runs from -translateX to -translateX + 300.
+        let left = -transformX();
+        expect(position(left + 2).x).toBe(left + 4);
+        expect(position(left + 298).x).toBe(left + 300 - 80 - 4);
+
+        fireEvent.wheel(screen.getByTestId('tide-viewport'), { deltaX: 40, deltaY: 0 });
+        await flush();
+        left = -transformX();
+        expect(position(left + 2).x).toBeCloseTo(left + 4);
+    });
+
+    it('clears the cached chart position whenever the strip moves', async () => {
+        // Highcharts caches the container's page position for hover and tap
+        // hit-testing; a CSS transform does not invalidate it.
+        render(ui());
+        await flush();
+        const vp = screen.getByTestId('tide-viewport');
+        const cached = () => 'chartPosition' in mockChart.pointer;
+        const stale = { left: 0, top: 0, scaleX: 1, scaleY: 1 };
+
+        mockChart.pointer.chartPosition = stale;
+        fireEvent.wheel(vp, { deltaX: 60, deltaY: 0 });
+        expect(cached()).toBe(false);
+
+        mockChart.pointer.chartPosition = stale;
+        fireEvent.keyDown(vp, { key: 'ArrowRight' });
+        act(() => {
+            jest.advanceTimersByTime(400);
+        });
+        expect(cached()).toBe(false);
+
+        mockChart.pointer.chartPosition = stale;
+        fireEvent.pointerDown(vp, { clientX: 200, buttons: 1, pointerId: 1 });
+        fireEvent.pointerMove(vp, { clientX: 260, buttons: 1, pointerId: 1 });
+        expect(cached()).toBe(false);
+        fireEvent.pointerUp(vp, { clientX: 260, buttons: 0, pointerId: 1 });
+        await flush();
+    });
+
+    it('lets the page scroll vertically and pinch-zoom over the chart', async () => {
+        render(ui());
+        await flush();
+        // jsdom's CSSStyleDeclaration drops touch-action, so read the emotion rule.
+        const vp = screen.getByTestId('tide-viewport');
+        const rules = Array.from(document.styleSheets)
+            .flatMap((sheet) => Array.from(sheet.cssRules))
+            .filter((r): r is CSSStyleRule => 'selectorText' in r)
+            .filter((r) => Array.from(vp.classList).some((cls) => r.selectorText === `.${cls}`));
+        expect(rules.map((r) => r.style.getPropertyValue('touch-action'))).toContain('pan-y pinch-zoom');
+    });
+
+    it('shows the strip in the very first commit, and in the first commit after a station change', async () => {
+        // Layout effects run in the commit, before passive effects can set state.
+        const commits: boolean[] = [];
+        const Probe = () => {
+            React.useLayoutEffect(() => {
+                commits.push(document.querySelector('[data-testid="tide-strip"]') !== null);
+            });
+            return null;
+        };
+        const tree = () => (
+            <ApolloProvider client={client}>
+                <TideChart />
+                <Probe />
+            </ApolloProvider>
+        );
+        const { rerender } = render(tree());
+        expect(commits).toEqual([true]);
+        await flush();
+
+        mockTideData = makeSeed('B');
+        commits.length = 0;
+        rerender(tree());
+        expect(commits).toEqual([true]);
+        await flush();
+    });
+
+    describe('anti-goals', () => {
+        it('drag frames inside the window cause no chart update', async () => {
+            render(ui());
+            await flush();
+            const vp = screen.getByTestId('tide-viewport');
+            const options = mockCapture.options;
+            const renders = mockCapture.renders;
+            const x0 = transformX();
+
+            const calls = query.mock.calls.length;
+
+            // 600 px left = 40 h ahead, still inside the window; pauses past the
+            // 200 ms prefetch throttle so new days are requested mid-drag.
+            fireEvent.pointerDown(vp, { clientX: 700, buttons: 1, pointerId: 1 });
+            for (let x = 640; x >= 100; x -= 60) {
+                act(() => {
+                    jest.advanceTimersByTime(250);
+                });
+                fireEvent.pointerMove(vp, { clientX: x, buttons: 1, pointerId: 1 });
+            }
+            expect(transformX()).toBeCloseTo(x0 - 600);
+            expect(mockCapture.options.xAxis.min).toBe(options.xAxis.min);
+            // Days were marked loading (a React render), but the chart's
+            // options kept their identity: no chart.update per frame.
+            expect(query.mock.calls.length).toBeGreaterThan(calls);
+            expect(mockCapture.options).toBe(options);
+            expect(mockCapture.renders).toBe(renders);
+            fireEvent.pointerUp(vp, { clientX: 100, buttons: 0, pointerId: 1 });
+            await flush();
+        });
+
+        it('a re-window moves the strip origin without a visible jump', async () => {
+            render(ui());
+            await flush();
+            const vp = screen.getByTestId('tide-viewport');
+            const min0 = mockCapture.options.xAxis.min;
+
+            // Four days ahead: past the 34 h margin (150 px + 1 day) of the window end.
+            fireEvent.wheel(vp, { deltaX: 96 * 15, deltaY: 0 });
+            const min1 = mockCapture.options.xAxis.min;
+            expect(min1).not.toBe(min0);
+            expect(min1 % MS_PER_DAY).toBe(0);
+            expect(transformX()).toBeCloseTo(stripTranslateX(min1, NOW + 96 * HOUR, 300));
+            await flush();
+            expect(transformX()).toBeCloseTo(stripTranslateX(min1, NOW + 96 * HOUR, 300));
+        });
+
+        it('widening the viewport widens the window around the same center', async () => {
+            let width = 300;
+            jest.spyOn(Element.prototype, 'clientWidth', 'get').mockImplementation(() => width);
+            let notify: (() => void) | null = null;
+            const g = globalThis as { ResizeObserver?: unknown };
+            const original = g.ResizeObserver;
+            g.ResizeObserver = class {
+                constructor(cb: () => void) {
+                    notify = cb;
+                }
+                observe() {}
+                disconnect() {}
+            };
+            try {
+                render(ui());
+                await flush();
+                expect(mockCapture.options.chart.width).toBeLessThan(3000);
+
+                width = 3000;
+                act(() => notify?.());
+                const { chart, xAxis } = mockCapture.options;
+                expect(chart.width).toBeGreaterThan(3000);
+                expect(transformX()).toBeCloseTo(stripTranslateX(xAxis.min, NOW, 3000));
+                await flush();
+            } finally {
+                g.ResizeObserver = original;
+            }
+        });
+
+        it('data arriving outside the rendered window does not rebuild options', async () => {
+            render(ui());
+            const before = mockCapture.options;
+            await flush();
+            // Positive control: the edge days inside the window loaded and redrew.
+            expect(mockCapture.options).not.toBe(before);
+
+            const options = mockCapture.options;
+            const renders = mockCapture.renders;
+            const callsBefore = query.mock.calls.length;
+            act(() => mockDays.ensureRange!(NOW + 30 * MS_PER_DAY, NOW + 32 * MS_PER_DAY));
+            await flush();
+            expect(query.mock.calls.length).toBeGreaterThan(callsBefore);
+            expect(mockCapture.options).toBe(options);
+            expect(mockCapture.renders).toBe(renders);
+        });
+
+        it('a re-seed with identical points does not rebuild options', async () => {
+            const { rerender } = render(ui());
+            await flush();
+            const options = mockCapture.options;
+            const renders = mockCapture.renders;
+
+            mockTideData = makeSeed('A');
+            rerender(ui());
+            await flush();
+            expect(mockCapture.options).toBe(options);
+            expect(mockCapture.renders).toBe(renders);
+        });
+
+        it('the Now button appears on a clock tick once now drifts over an hour away', async () => {
+            render(ui());
+            await flush();
+            const vp = screen.getByTestId('tide-viewport');
+            // 10 px right: the center is 40 minutes before now.
+            fireEvent.pointerDown(vp, { clientX: 200, buttons: 1, pointerId: 1 });
+            fireEvent.pointerMove(vp, { clientX: 210, buttons: 1, pointerId: 1 });
+            fireEvent.pointerUp(vp, { clientX: 210, buttons: 0, pointerId: 1 });
+            await flush();
+            expect(screen.queryByRole('button', { name: 'Now' })).toBeNull();
+
+            act(() => {
+                jest.advanceTimersByTime(19 * 60_000);
+            });
+            await flush();
+            expect(screen.queryByRole('button', { name: 'Now' })).toBeNull();
+
+            act(() => {
+                jest.advanceTimersByTime(2 * 60_000);
+            });
+            await flush();
+            expect(screen.getByRole('button', { name: 'Now' })).toBeInTheDocument();
+        });
+    });
+
+    it('a re-seed that corrects one height inside the window redraws with the new height', async () => {
+        const { rerender } = render(ui());
+        await flush();
+        const options = mockCapture.options;
+        const heightAt = (opts: any, t: number) =>
+            opts.series[0].data.find((p: any) => p.x === t)?.y;
+        expect(heightAt(options, NOW)).toBeCloseTo(heightFor('A', NOW));
+
+        // Same count and the same first and last timestamps; only NOW's height changes.
+        const seed = makeSeed('A');
+        mockTideData = {
+            ...seed,
+            predictions: seed.predictions!.map((p) =>
+                p.timestamp === NOW ? { ...p, height: 42 } : p,
+            ),
+        };
+        rerender(ui());
+        await flush();
+        expect(mockCapture.options).not.toBe(options);
+        expect(heightAt(mockCapture.options, NOW)).toBe(42);
+    });
+
+    it('renders nothing without tide data', () => {
+        mockTideData = null;
+        const { container } = render(ui());
+        expect(container.innerHTML).toBe('');
     });
 });

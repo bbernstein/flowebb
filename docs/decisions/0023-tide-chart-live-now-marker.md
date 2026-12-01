@@ -1,6 +1,6 @@
 # 0023: Tide chart "now" marker ticks each minute; range shifts every six hours
 
-**Status:** Accepted
+**Status:** Accepted. Amended by [0042](0042-draggable-fixed-scale-tide-chart.md): the six-hour range shift is gone; the six-hour refresh now only updates the status card.
 
 **Date:** 2025-01-20
 
