@@ -240,19 +240,42 @@ export default function TideChart() {
 
     const dateInputRef = useRef<HTMLInputElement | null>(null);
 
-    const openDatePicker = () => {
+    /** Presets the input to the centered day and the pickable range. */
+    const syncDateInput = (): HTMLInputElement | null => {
         const input = dateInputRef.current;
         const controller = controllerRef.current;
-        if (!input || !controller) return;
+        if (!input || !controller) return null;
         const { min, max } = pickableRange(Date.now(), offsetAt);
         input.min = min;
         input.max = max;
         input.value = dayKeyAt(controller.center, offsetAt);
+        return input;
+    };
+
+    /** Icon button path (keyboard; pointer taps land on the overlaid input). */
+    const openDatePicker = () => {
+        const input = syncDateInput();
+        if (!input) return;
         try {
             input.showPicker();
         } catch {
             input.focus();
             input.click();
+        }
+    };
+
+    /**
+     * A tap or click on the overlaid input. iOS Safari opens its picker
+     * natively because the tap is on the input (its showPicker is a silent
+     * no-op). Desktop browsers need showPicker, since a click on a date
+     * input's text only focuses a field. No click() fallback: this handler
+     * already runs inside the input's own click.
+     */
+    const onDateInputClick = () => {
+        try {
+            dateInputRef.current?.showPicker();
+        } catch {
+            // Already focused by the click; nothing more to do.
         }
     };
 
@@ -584,11 +607,16 @@ export default function TideChart() {
                         Now
                     </Button>
                 )}
-                <Box sx={{ position: 'relative', display: 'inline-flex' }}>
+                <Box sx={{ position: 'relative', display: 'inline-flex', overflow: 'hidden' }}>
                     <IconButton size="small" aria-label="Jump to date" onClick={openDatePicker}>
                         <CalendarMonthIcon />
                     </IconButton>
-                    {/* Rendered, not display:none: showPicker needs a rendered input. */}
+                    {/*
+                     * Transparent native input laid over the icon. iOS Safari
+                     * ignores showPicker() and only opens its picker when the
+                     * tap lands on the input itself. The button underneath
+                     * stays for keyboard use.
+                     */}
                     <input
                         ref={dateInputRef}
                         type="date"
@@ -596,14 +624,21 @@ export default function TideChart() {
                         tabIndex={-1}
                         aria-label="Date to jump to"
                         onChange={onDatePicked}
+                        onPointerDown={syncDateInput}
+                        onClick={onDateInputClick}
                         style={{
                             position: 'absolute',
-                            left: 0,
-                            bottom: 0,
+                            inset: 0,
+                            width: '100%',
+                            height: '100%',
+                            margin: 0,
+                            padding: 0,
+                            border: 0,
                             opacity: 0,
-                            width: 1,
-                            height: 1,
-                            pointerEvents: 'none',
+                            cursor: 'pointer',
+                            // iOS sizes date inputs by their content; keep it on the icon.
+                            appearance: 'none',
+                            WebkitAppearance: 'none',
                             // 16px: iOS Safari zooms the page when focusing an input under 16px.
                             fontSize: 16,
                         }}
