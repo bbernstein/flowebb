@@ -15,6 +15,7 @@ import {
     CHART_HEIGHT,
     NOW_LINE_ID,
     nowPlotLine,
+    VisibleRange,
 } from '@/components/tideChartOptions';
 import {
     computeYRange,
@@ -125,18 +126,24 @@ export default function TideChart() {
     const lastPrefetchRef = useRef(-Infinity);
     const controllerRef = useRef<PanController | null>(null);
 
+    /** The strip's current translate, or null before the controller exists. */
+    const currentTranslateX = useCallback((): number | null => {
+        const controller = controllerRef.current;
+        if (!controller) return null;
+        return stripTranslateX(committedWinRef.current.startTime, controller.center, widthRef.current);
+    }, []);
+
     const applyTransform = useCallback(() => {
         const strip = stripRef.current;
-        const controller = controllerRef.current;
-        if (!strip || !controller) return;
-        const x = stripTranslateX(committedWinRef.current.startTime, controller.center, widthRef.current);
+        const x = currentTranslateX();
+        if (!strip || x === null) return;
         strip.style.transform = `translate3d(${x}px,0,0)`;
         // Highcharts caches the container's page position for hover and tap
         // hit-testing and only clears it on reflow (off here), mouseenter or
         // mouseleave, or a parent scroll; a transform changes none of those.
         const pointer = chartRef.current?.chart?.pointer as { chartPosition?: unknown } | undefined;
         if (pointer) delete pointer.chartPosition;
-    }, []);
+    }, [currentTranslateX]);
 
     const prefetchAround = useCallback(
         (center: number) => {
@@ -273,6 +280,12 @@ export default function TideChart() {
     );
 
     const isDragging = useCallback(() => controllerRef.current?.isDragging() ?? false, []);
+    // Read live by the tooltip positioner: the strip moves by transform
+    // without rebuilding the options. Visible chart x is [-translateX, -translateX + width].
+    const visibleRange = useCallback((): VisibleRange => {
+        const x = currentTranslateX() ?? 0;
+        return { left: -x, right: -x + widthRef.current };
+    }, [currentTranslateX]);
 
     // `now` is read from a ref: the minute tick moves only the Now line
     // (below), so it never rebuilds the options and their 2-3k points.
@@ -287,9 +300,10 @@ export default function TideChart() {
                       now: nowRef.current,
                       dayStarts,
                       isDragging,
+                      visibleRange,
                   })
                 : null,
-        [data, win, yRange, offsetAt, dayStarts, isDragging],
+        [data, win, yRange, offsetAt, dayStarts, isDragging, visibleRange],
     );
 
     // Move the Now line each minute, and put it back at the current time after

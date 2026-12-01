@@ -9,6 +9,16 @@ export const PLOT_MARGIN = { top: 16, right: 0, bottom: 56, left: 0 };
 
 const NEAREST_EXTREME_THRESHOLD_MS = 900_000; // 15 minutes
 const MAX_GAP_MS = MS_PER_HOUR;
+/** Gap between the tooltip and its point. */
+const TOOLTIP_GAP = 10;
+/** Minimum gap between the tooltip and the visible viewport edge. */
+const TOOLTIP_EDGE_PAD = 4;
+
+/** Horizontal chart-pixel range currently visible through the viewport. */
+export interface VisibleRange {
+    left: number;
+    right: number;
+}
 
 /** Pixels from the chart top for a height value. */
 export const plotYFor = (value: number, range: YRange): number =>
@@ -59,10 +69,15 @@ export interface StripOptionsInput {
     /** Station-midnight instants inside the window. */
     dayStarts: number[];
     isDragging: () => boolean;
+    /**
+     * The chart-pixel x range visible through the clipped viewport, read
+     * when a tooltip is placed (the strip moves without rebuilding options).
+     */
+    visibleRange: () => VisibleRange;
 }
 
 export function buildStripOptions(input: StripOptionsInput): Highcharts.Options {
-    const { data, window, yRange, offsetAt, now, dayStarts, isDragging } = input;
+    const { data, window, yRange, offsetAt, now, dayStarts, isDragging, visibleRange } = input;
     const predictions = data.predictions ?? [];
     const extremes = data.extremes ?? [];
 
@@ -195,20 +210,28 @@ export function buildStripOptions(input: StripOptionsInput): Highcharts.Options 
                 `;
             },
             positioner: function (labelWidth, labelHeight, point) {
+                let anchorX = point.plotX;
+                let anchorY = point.plotY;
                 const nearestExtreme = findNearestExtreme(point.x);
                 if (nearestExtreme) {
                     const extremePoint = this.chart.get(`extreme-${nearestExtreme.timestamp}`) as Highcharts.Point;
                     if (extremePoint?.plotX != null && extremePoint?.plotY != null) {
-                        return {
-                            x: extremePoint.plotX + this.chart.plotLeft - labelWidth / 2,
-                            y: extremePoint.plotY + this.chart.plotTop - labelHeight - 10,
-                        };
+                        anchorX = extremePoint.plotX;
+                        anchorY = extremePoint.plotY;
                     }
                 }
-                return {
-                    x: point.plotX + this.chart.plotLeft - labelWidth / 2,
-                    y: point.plotY + this.chart.plotTop - labelHeight - 10,
-                };
+                // The strip is clipped by the viewport: keep the label inside
+                // the visible part, preferring the left edge when it can't fit.
+                const { left, right } = visibleRange();
+                const centered = anchorX + this.chart.plotLeft - labelWidth / 2;
+                const x = Math.max(
+                    left + TOOLTIP_EDGE_PAD,
+                    Math.min(centered, right - labelWidth - TOOLTIP_EDGE_PAD),
+                );
+                // Above the point, or below it when above would leave the chart.
+                const pointY = anchorY + this.chart.plotTop;
+                const above = pointY - labelHeight - TOOLTIP_GAP;
+                return { x, y: above < 0 ? pointY + TOOLTIP_GAP : above };
             },
         },
         plotOptions: {

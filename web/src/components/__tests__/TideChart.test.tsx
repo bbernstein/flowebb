@@ -475,6 +475,25 @@ describe('TideChart', () => {
         );
     });
 
+    it('keeps the tooltip inside the visible viewport, following the strip', async () => {
+        render(ui());
+        await flush();
+        const ctx = { chart: { plotLeft: 0, plotTop: 16, get: () => undefined } };
+        const t = NOW + HOUR / 4; // not on a fetched point, so no extreme lookup matters
+        const position = (plotX: number) =>
+            mockCapture.options.tooltip.positioner.call(ctx, 80, 40, { x: t, plotX, plotY: 100 });
+
+        // Visible chart x runs from -translateX to -translateX + 300.
+        let left = -transformX();
+        expect(position(left + 2).x).toBe(left + 4);
+        expect(position(left + 298).x).toBe(left + 300 - 80 - 4);
+
+        fireEvent.wheel(screen.getByTestId('tide-viewport'), { deltaX: 40, deltaY: 0 });
+        await flush();
+        left = -transformX();
+        expect(position(left + 2).x).toBeCloseTo(left + 4);
+    });
+
     it('clears the cached chart position whenever the strip moves', async () => {
         // Highcharts caches the container's page position for hover and tap
         // hit-testing; a CSS transform does not invalidate it.

@@ -44,6 +44,7 @@ function optionsFor(
         now: Math.min(...times),
         dayStarts: [],
         isDragging: () => false,
+        visibleRange: () => ({ left: 0, right: 1e9 }),
         ...overrides,
     });
 }
@@ -230,5 +231,55 @@ describe('buildStripOptions structure', () => {
         const removePlotLine = jest.fn();
         options.chart.events.render.call({ xAxis: [{ removePlotLine }] });
         expect(removePlotLine).toHaveBeenCalledWith('custom-crosshair');
+    });
+});
+
+describe('buildStripOptions tooltip positioner', () => {
+    const preds = buildPredictions('2027-03-14T06:00:00Z', '2027-03-14T08:00:00Z', springOffset);
+    const highAt = ts('2027-03-14T07:00:00Z');
+    const extremes = [{ type: 'HIGH', timestamp: highAt, localTime: '2027-03-14T03:00:00', height: 9 }];
+    const W = 80;
+    const H = 40;
+    const range = { left: 1000, right: 1300 };
+    const position = (options: any, point: any, extremePoint?: any) =>
+        options.tooltip.positioner.call(
+            { chart: { plotLeft: 0, plotTop: 16, get: () => extremePoint } },
+            W,
+            H,
+            point,
+        );
+    const at = (x: number, plotX: number, plotY = 100) => ({ x, plotX, plotY });
+    const curveX = ts('2027-03-14T06:00:00Z');
+
+    it('centers the label above the point when it fits', () => {
+        const options = optionsFor(preds, [], -18000, { visibleRange: () => range });
+        expect(position(options, at(curveX, 1150))).toEqual({ x: 1110, y: 66 });
+    });
+
+    it('keeps a curve label inside the visible left and right edges', () => {
+        const options = optionsFor(preds, [], -18000, { visibleRange: () => range });
+        expect(position(options, at(curveX, 1005)).x).toBe(1004);
+        expect(position(options, at(curveX, 1295)).x).toBe(1300 - W - 4);
+    });
+
+    it('keeps an extreme label inside the visible left and right edges', () => {
+        const options = optionsFor(preds, extremes, -18000, { visibleRange: () => range });
+        expect(position(options, at(highAt, 1006), { plotX: 1002, plotY: 100 }).x).toBe(1004);
+        expect(position(options, at(highAt, 1294), { plotX: 1298, plotY: 100 }).x).toBe(1300 - W - 4);
+    });
+
+    it('reads the visible range at hover time, not when the options were built', () => {
+        let visible = range;
+        const options = optionsFor(preds, [], -18000, { visibleRange: () => visible });
+        visible = { left: 2000, right: 2300 };
+        expect(position(options, at(curveX, 2005)).x).toBe(2004);
+    });
+
+    it('places the label below a point near the plot top', () => {
+        const options = optionsFor(preds, [], -18000, { visibleRange: () => range });
+        // Above would be 2 + 16 - 40 - 10 = -32, off the top.
+        expect(position(options, at(curveX, 1150, 2)).y).toBe(2 + 16 + 10);
+        const withExtreme = optionsFor(preds, extremes, -18000, { visibleRange: () => range });
+        expect(position(withExtreme, at(highAt, 1150), { plotX: 1150, plotY: 3 }).y).toBe(3 + 16 + 10);
     });
 });
