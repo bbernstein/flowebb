@@ -47,6 +47,7 @@ Each record is listed once, under the platform it mainly constrains. Its
 - [0029: Picking a location always selects the nearest station](0029-auto-select-nearest-station.md). Accepted.
 - [0036: A first visit always ends on the map, with a location fallback](0036-first-visit-always-reaches-interactive.md). Accepted.
 - [0040: The web chart labels each time with the offset implied by its own localTime](0040-web-chart-offset-from-local-time.md). Accepted.
+- [0042: The tide chart is a draggable, fixed-scale strip with a per-day client cache](0042-draggable-fixed-scale-tide-chart.md). Accepted.
 
 ### WWW
 
