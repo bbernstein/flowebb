@@ -34,7 +34,9 @@ export interface TideDays {
  * Per-station-day cache of tide predictions and extremes for the chart.
  * The cache lives in refs; `version` state triggers re-renders.
  */
-export function useTideDays(stationId: string | null, seed: TideData | null): TideDays {
+export function useTideDays(stationId: string | null, rawSeed: TideData | null): TideDays {
+    // A seed for another station (e.g. stale context data) is ignored.
+    const seed = rawSeed && rawSeed.nearestStation === stationId ? rawSeed : null;
     const client = useApolloClient();
     const [version, setVersion] = useState(0);
 

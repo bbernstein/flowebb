@@ -71,6 +71,14 @@ describe('useTideDays', () => {
         expect(query).not.toHaveBeenCalled();
     });
 
+    it('ignores a seed from a different station', () => {
+        const seed = makeSeed(ts('2027-06-09T12:00:00Z'), ts('2027-06-11T12:00:00Z'));
+        const { result } = renderHook(() => useTideDays('B', seed), { wrapper });
+        expect(result.current.status.size).toBe(0);
+        expect(result.current.allHeights()).toEqual([]);
+        expect(result.current.offsetAt(NOW)).toBe(0);
+    });
+
     it('ensureRange fetches only missing days in <=7-day chunks', async () => {
         const { result } = renderHook(() => useTideDays('A', null), { wrapper });
         act(() => result.current.ensureRange(NOW, NOW + 10 * DAY));
