@@ -154,10 +154,10 @@ would be a separate later project.
   previous glide is still moving in the same direction (or within ~300 ms of
   it stopping), the new velocity is the release velocity plus the remaining
   glide velocity times a boost factor (starting point ~1.5×). A flick in the
-  opposite direction, or a pause, resets to native speed. Velocity is capped
-  (starting point ~3 days of travel per second of glide) so a long chain of
-  flicks stays controllable. A single flick from rest must still feel like
-  native scrolling and travel ~1–2 days at most.
+  opposite direction, or a pause, resets to native speed. A single flick from
+  rest is capped at a native-feeling speed (starting point 2 px/ms, a glide of
+  ~620 px, about 1.7 days at 15 px/hour). Chained velocity is capped (starting
+  point 25 px/ms, a glide of ~3 weeks) so a long chain stays controllable.
 - Physics lives in a small pure module (e.g. `web/src/utils/momentum.ts`):
   velocity estimate from samples, and a `step(state, dtMs)` function. Tuning
   constants are named and exported so they're easy to adjust after device
@@ -336,7 +336,7 @@ risky (memory, Safari layer limits, slow redraws). So the strip renders only a
 - How the y-axis overlay is drawn, as long as it aligns with gridlines.
 - Momentum tuning constants (starting points: decay ~0.95 per 16 ms,
   stop below ~0.02 px/ms, velocity window ~100 ms, flick boost ~1.5×,
-  speed cap ~3 days/second); owner will tune on device.
+  single-flick cap ~2 px/ms, chained cap ~25 px/ms); owner will tune on device.
 - Whether to use a station-local `tickPositioner`.
 - Whether to keep the chart title.
 
