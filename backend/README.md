@@ -190,4 +190,4 @@ go test ./...
 - Longitude must be between -180 and 180 degrees
 - Timezone offsets are in seconds
 - The API supports multiple data sources: NOAA (US), UKHO (UK), and CHS (Canada)
-- Responses are cached using a multi-layer caching strategy (LRU, DynamoDB)
+- Tide predictions are cached using a multi-layer strategy (in-memory LRU, then DynamoDB)
