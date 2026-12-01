@@ -93,6 +93,17 @@ describe('MoonRow', () => {
         expect(screen.getByText('F')).toBeInTheDocument();
     });
 
+    it('drops a phase label that would run into the next moon', () => {
+        // Week view on a 240 px chart: days are ~34 px apart, so even "F" overlaps.
+        const { unmount } = setup({ short: true, pxPerHour: 240 / 168 });
+        expect(screen.queryByText('F')).toBeNull();
+        expect(group(0).querySelector('text')).toBeNull();
+        unmount();
+        // A 311 px chart (375 px phone): ~44 px apart, and "F" next to an untagged moon fits.
+        setup({ short: true, pxPerHour: 311 / 168 });
+        expect(screen.getByText('F')).toBeInTheDocument();
+    });
+
     it('draws a crown only on king days and a tag only on apsis days', () => {
         setup();
         expect(group(0).querySelector('[data-testid="moon-crown"]')).not.toBeNull();

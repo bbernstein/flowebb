@@ -5,11 +5,13 @@ import { MoonDay } from '@/utils/moonDays';
 import { PHASE_TEXT, moonAriaLabel } from '@/utils/moonText';
 import { nextApsis } from '@/utils/moon';
 import { OffsetLookup } from '@/utils/dateTime';
-import { msToPx } from '@/utils/chartScale';
+import { MS_PER_DAY, msToPx } from '@/utils/chartScale';
 import { DRAG_THRESHOLD_PX } from '@/utils/panController';
 
 export const MOON_CY = 26;
 export const MOON_HIT_WIDTH = 36;
+/** Approximate width of one label character, in em (12/10 px bold sans). */
+export const LABEL_CHAR_EM = 0.6;
 
 interface Props {
     days: MoonDay[];
@@ -57,6 +59,14 @@ export default function MoonRow({
                 const cx = msToPx(day.noon - windowStart, pxPerHour);
                 const tag = day.apsis ? (day.apsis.kind === 'perigee' ? 'P' : 'A') : undefined;
                 const text = day.phase ? PHASE_TEXT[day.phase.kind] : null;
+                const labelText = text ? (short ? text.short : text.label) : '';
+                const labelX = cx + day.radius + (tag ? 12 : 5);
+                const fontSize = short ? 10 : 12;
+                // Drop a label that would run into the next day's moon hit
+                // area (week zoom on a narrow phone): it would be covered by
+                // that moon and a tap on it would open the wrong day.
+                const nextHitLeft = cx + msToPx(MS_PER_DAY, pxPerHour) - MOON_HIT_WIDTH / 2;
+                const labelFits = labelX + labelText.length * fontSize * LABEL_CHAR_EM <= nextHitLeft;
                 return (
                     <g
                         key={day.key}
@@ -99,15 +109,15 @@ export default function MoonRow({
                             tag={tag}
                             king={day.king}
                         />
-                        {text && (
+                        {text && labelFits && (
                             <text
-                                x={cx + day.radius + (tag ? 12 : 5)}
+                                x={labelX}
                                 y={MOON_CY + 4}
-                                fontSize={short ? 10 : 12}
+                                fontSize={fontSize}
                                 fontWeight={600}
                                 fill={day.king ? '#9A6B00' : '#455A64'}
                             >
-                                {short ? text.short : text.label}
+                                {labelText}
                             </text>
                         )}
                     </g>

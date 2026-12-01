@@ -38,7 +38,9 @@ level of the strip in [0042](0042-draggable-fixed-scale-tide-chart.md) and
 - **Distance by size only.** The radius is linear in closeness: 8 px at
   406,700 km or farther, 12 px at 356,500 km or nearer, clamped.
 - **Tags and crown.** The day with a principal phase gets a label ("New",
-  "1st Q", "Full", "3rd Q"; short forms when day captions are short). The day
+  "1st Q", "Full", "3rd Q"; short forms when day captions are short). A label
+  that would run into the next day's moon (week zoom on a narrow phone) is
+  dropped; the moon itself still shows the phase. The day
   with a perigee or apogee gets a "P" or "A" tag. A new or full moon under
   361,000 km gets a gold crown (a king tide, about 4 to 6 a year).
 - **Southern stations.** The moon is mirrored when the station latitude is
