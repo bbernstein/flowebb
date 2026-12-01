@@ -35,6 +35,10 @@ Terraform value and used the 60-minute default. The code now reads
 `CACHE_TIDE_LRU_TTL_MINUTES` naming pattern. `cache_test.go` checks the names
 Terraform sets.
 
+**Note:** The GraphQL cache itself was never wired in. Issue #16 removed it,
+along with `CACHE_GRAPHQL_LRU_SIZE` and `CACHE_GRAPHQL_LRU_TTL_MINUTES`
+([0041](0041-gqlgen-builtin-query-cache.md)).
+
 ## Alternatives rejected
 
 - Hard-coded constants per cache: cannot be tuned without a rebuild.

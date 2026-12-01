@@ -29,8 +29,9 @@ stops. NOAA predictions for a given day stay valid for a long time.
   is preferred over one call per gap. See `getPredictionsForDateRange` in
   `backend/internal/tide/service.go`.
 - Requests are limited to 30 days (an invalid-range error beyond that).
-- A separate GraphQL response LRU (`backend/internal/cache/graphql_cache.go`)
-  sits in front of the resolvers.
+- There is no GraphQL response cache. An earlier `graphql_cache.go`, sometimes
+  described as one, was never wired in and was removed. The server caches
+  only parsed queries ([0041](0041-gqlgen-builtin-query-cache.md)).
 - Code: `backend/internal/cache/lru_cache.go`,
   `backend/internal/cache/dynamo_prediction_cache.go`,
   `backend/internal/models/dynamo_prediction_cache.go`.
