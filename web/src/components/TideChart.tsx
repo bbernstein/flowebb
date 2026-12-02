@@ -11,12 +11,15 @@ import { useTideDays } from '@/hooks/useTideDays';
 import { useChartPan } from '@/hooks/useChartPan';
 import { useElementWidth } from '@/hooks/useElementWidth';
 import YAxisOverlay from '@/components/YAxisOverlay';
+import MoonRow from '@/components/MoonRow';
+import MoonDetails, { MOON_CARD_WIDTH } from '@/components/MoonDetails';
 import {
     buildStripOptions,
     CHART_HEIGHT,
     installGapHoverGuard,
     isLoadedTime,
     loadedTimes,
+    MOON_ROW_HEIGHT,
     NOW_LINE_ID,
     nowPlotLine,
     VisibleRange,
@@ -42,6 +45,9 @@ import {
     stationMidnightOf,
     stationNoonOf,
 } from '@/utils/tideDays';
+import { shortDayLabels } from '@/utils/chartZoom';
+import { moonDaysFor } from '@/utils/moonDays';
+import { nextApsis } from '@/utils/moon';
 import type { PanCallbacks, PanController } from '@/utils/panController';
 
 /** Days loaded beyond each edge of the viewport. */
@@ -68,6 +74,18 @@ const pickableRange = (t: number, offsetAt: (time: number) => number): { min: st
 const nowIsFar = (center: number, now: number, pxPerHour: number): boolean =>
     msToPx(Math.abs(center - now), pxPerHour) > SHOW_NOW_THRESHOLD_PX;
 
+/** Gap between the moon details card and the viewport edges, in px. */
+const MOON_CARD_PAD_PX = 4;
+
+/** Re-renders only when its props change (a card opening re-renders the chart). */
+const MemoMoonRow = React.memo(MoonRow);
+
+/** The moon details card: the day it shows, and whether a tap pinned it. */
+interface MoonCard {
+    key: string;
+    pinned: boolean;
+}
+
 /** Returns the first value seen for `key`, until `key` changes. */
 function useStableValue<T>(value: T, key: string): T {
     const ref = useRef<{ key: string; value: T } | null>(null);
@@ -93,9 +111,10 @@ interface WindowDay {
  * new scale, when it settles. Days load in the background as the view nears
  * them; data that arrives mid-zoom is held for that one redraw. A calendar
  * button opens the browser's native date picker and animates to local noon
- * of the chosen day.
+ * of the chosen day. A row of daily moons sits above the plot; hovering or
+ * tapping one opens its details card, which closes on any view movement.
  */
-export default function TideChart() {
+export default function TideChart({ latitude }: { latitude?: number } = {}) {
     const { tideData } = useTideContext();
     const station = tideData?.nearestStation ?? null;
     const { version, status, offsetAt, ensureRange, pointsBetween, heightExtent } = useTideDays(
@@ -135,6 +154,26 @@ export default function TideChart() {
     const nowRef = useRef(now);
     nowRef.current = now;
 
+    // The open moon card, mirrored in a ref so closing it from pan callbacks
+    // (every frame) costs nothing when no card is open.
+    const [moonCard, setMoonCard] = useState<MoonCard | null>(null);
+    const moonCardRef = useRef<MoonCard | null>(null);
+    const showMoonCard = (next: MoonCard | null) => {
+        moonCardRef.current = next;
+        setMoonCard(next);
+    };
+    /** Closes the moon card; a no-op (no render) when none is open. */
+    const closeMoon = () => {
+        if (moonCardRef.current !== null) showMoonCard(null);
+    };
+    /** True while the clock tick follows now: the card moves with its moon instead. */
+    const followTickRef = useRef(false);
+    /**
+     * True from a move (not a follow tick) until its settle. Moons slide under
+     * a resting mouse then, so their pointerenter must not open hover cards.
+     */
+    const viewMovingRef = useRef(false);
+
     // The range from the context's seed, so the first render (and the first
     // after a station change) can draw before the cache effect runs.
     const seedYRange = useMemo(
@@ -155,6 +194,10 @@ export default function TideChart() {
         scaleRef.current = PX_PER_HOUR;
         setZooming(false);
         zoomingRef.current = false;
+        moonCardRef.current = null;
+        setMoonCard(null);
+        // The old controller was disposed mid-move without a settle.
+        viewMovingRef.current = false;
     }
 
     /** The window the strip is drawn for; the transform must use this one. */
@@ -294,11 +337,17 @@ export default function TideChart() {
         if (viewportRef.current) viewportRef.current.style.cursor = cursor;
     };
 
-    const hideHover = () => {
+    /** Hides the tide tooltip and crosshair, leaving any moon card open. */
+    const hideChartHover = useCallback(() => {
         const chart = chartRef.current?.chart;
         if (!chart) return;
         chart.tooltip.hide(0);
         chart.xAxis[0]?.removePlotLine('custom-crosshair');
+    }, []);
+
+    const hideHover = () => {
+        closeMoon();
+        hideChartHover();
     };
 
     /**
@@ -323,6 +372,10 @@ export default function TideChart() {
         onMove: () => {
             const controller = controllerRef.current;
             if (!controller) return;
+            if (!followTickRef.current) {
+                viewMovingRef.current = true;
+                closeMoon();
+            }
             applyTransform();
             const t = Date.now();
             // A glide prefetches around its predicted stop (onGlideTarget) instead.
@@ -334,6 +387,7 @@ export default function TideChart() {
             if (!controller.isZooming()) rewindowIfNeeded(controller.center);
         },
         onSettle: () => {
+            viewMovingRef.current = false;
             const controller = controllerRef.current;
             if (!controller) return;
             setCursor('');
@@ -393,6 +447,13 @@ export default function TideChart() {
     }, [viewVersion, heightExtent, seedYRange, station]);
     const ready = tideData !== null && yRange !== null;
 
+    // A new drawn scale moves every moon: close the card.
+    useEffect(() => {
+        if (moonCardRef.current === null) return;
+        moonCardRef.current = null;
+        setMoonCard(null);
+    }, [scale]);
+
     // The controller clamps its scale to the viewport. When it changes the
     // scale while idle it settles (which commits); during a press it does
     // not, so commit here too. A zoom commits at its own settle.
@@ -427,7 +488,13 @@ export default function TideChart() {
             setNow(t);
             const controller = controllerRef.current;
             if (!controller) return;
-            controller.followTo(t);
+            // The tick re-renders (setNow), which re-places an open card.
+            followTickRef.current = true;
+            try {
+                controller.followTo(t);
+            } finally {
+                followTickRef.current = false;
+            }
             // A still, non-following view drifts away from now as time passes.
             if (!controller.isDragging() && !controller.isGliding() && !controller.isZooming()) {
                 setShowNow(nowIsFar(controller.center, t, controller.scale));
@@ -450,6 +517,40 @@ export default function TideChart() {
             end: stationMidnightOf(addDays(key, 1), offsetAt),
         }));
     }, [win, offsetAt, viewVersion]);
+    // One moon per drawn day, at station noon (`days` already tracks the held data version).
+    const moonDays = useMemo(() => moonDaysFor(days, offsetAt), [days, offsetAt]);
+    const southern = (latitude ?? 0) < 0;
+    const short = shortDayLabels(scale);
+    // Mouse hover opens an unpinned card; a pinned (tapped) card ignores hover.
+    // While the view moves, moons slide under a resting cursor: their enters
+    // are ignored (a leave still closes an unpinned card).
+    const onMoonHover = useCallback(
+        (key: string | null) => {
+            if (moonCardRef.current?.pinned) return;
+            if (key !== null && viewMovingRef.current) return;
+            const next = key === null ? null : { key, pinned: false };
+            if (next === null && moonCardRef.current === null) return;
+            if (next !== null) hideChartHover();
+            moonCardRef.current = next;
+            setMoonCard(next);
+        },
+        [hideChartHover],
+    );
+    // A tap pins its moon's card, or closes it when that card is already pinned.
+    const onMoonTap = useCallback(
+        (key: string) => {
+            const open = moonCardRef.current;
+            const next = open?.pinned && open.key === key ? null : { key, pinned: true };
+            if (next !== null) hideChartHover();
+            moonCardRef.current = next;
+            setMoonCard(next);
+        },
+        [hideChartHover],
+    );
+    const onViewportPointerDown = (e: React.PointerEvent) => {
+        if (!(e.target as Element).closest('[data-moon-key]')) closeMoon();
+    };
+
     // Every chunk arrival bumps `version`, but the chart redraws only when
     // what it shows changed: same-content values keep their identity, so
     // options (and HighchartsReact, which is memo'd) stay put.
@@ -538,6 +639,20 @@ export default function TideChart() {
     // `status` is a live map; this render was triggered by its `version`.
     const errorDays = days.filter((d) => status.get(d.key) === 'error');
 
+    // The card sits under its moon in the viewport, clamped inside it. The
+    // moon's viewport x is the strip's translate plus its strip x, stretched
+    // by any live zoom: width/2 + (noon - center) at the live scale. Computed
+    // from the controller so it matches the transform committed after render.
+    const cardDay = moonCard ? moonDays.find((d) => d.key === moonCard.key) ?? null : null;
+    // On a viewport narrower than the card plus padding, the card shrinks to fit.
+    const cardWidth = Math.max(0, Math.min(MOON_CARD_WIDTH, width - 2 * MOON_CARD_PAD_PX));
+    let cardLeft = 0;
+    if (cardDay) {
+        const moonX = width / 2 + msToPx(cardDay.noon - controller.center, controller.scale);
+        const maxLeft = width - cardWidth - MOON_CARD_PAD_PX;
+        cardLeft = Math.max(MOON_CARD_PAD_PX, Math.min(maxLeft, moonX - cardWidth / 2));
+    }
+
     return (
         <Box width="100%">
             <Box
@@ -546,6 +661,7 @@ export default function TideChart() {
                 tabIndex={0}
                 role="region"
                 aria-label={VIEWPORT_LABEL}
+                onPointerDown={onViewportPointerDown}
                 sx={{
                     position: 'relative',
                     overflow: 'hidden',
@@ -574,6 +690,17 @@ export default function TideChart() {
                         options={options}
                         updateArgs={UPDATE_ARGS}
                     />
+                    <MemoMoonRow
+                        days={moonDays}
+                        windowStart={win.startTime}
+                        pxPerHour={scale}
+                        width={msToPx(win.endTime - win.startTime, scale)}
+                        short={short}
+                        southern={southern}
+                        offsetAt={offsetAt}
+                        onHover={onMoonHover}
+                        onTap={onMoonTap}
+                    />
                     {errorDays.map((d) => (
                         <Box
                             key={d.key}
@@ -596,6 +723,16 @@ export default function TideChart() {
                     ))}
                 </Box>
                 <YAxisOverlay range={yRange} />
+                {cardDay && (
+                    <MoonDetails
+                        day={cardDay}
+                        next={nextApsis(cardDay.ref)}
+                        offsetAt={offsetAt}
+                        left={cardLeft}
+                        top={MOON_ROW_HEIGHT + MOON_CARD_PAD_PX}
+                        width={cardWidth}
+                    />
+                )}
             </Box>
             <Box display="flex" justifyContent="flex-end" alignItems="center" minHeight={30} mt={0.5}>
                 {showNow && (

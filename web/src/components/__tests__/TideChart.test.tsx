@@ -5,6 +5,11 @@ import TideChart from '../TideChart';
 import { MS_PER_DAY, msToPx, pxToMs, stripTranslateX } from '@/utils/chartScale';
 import { WHEEL_SETTLE_MS } from '@/utils/panController';
 import { TideData } from '@/context/TideContext';
+import { GAUGE_WIDTH, MOON_CARD_WIDTH } from '../MoonDetails';
+import { moonLitPath } from '../MoonIcon';
+import { MOON_CY } from '../MoonRow';
+import { MOON_ROW_HEIGHT } from '../tideChartOptions';
+import { moonDaysFor } from '@/utils/moonDays';
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 // `renders` counts chart updates: the real HighchartsReact is memo'd and calls
@@ -1267,6 +1272,334 @@ describe('TideChart', () => {
             await flush();
             expect(transformX()).toBeCloseTo(x0);
             expect(nowButton()).toBeNull();
+        });
+    });
+
+    describe('moon row', () => {
+        const uiAt = (latitude?: number) => (
+            <ApolloProvider client={client}>
+                <TideChart latitude={latitude} />
+            </ApolloProvider>
+        );
+        const vp = () => screen.getByTestId('tide-viewport');
+        const moons = () => Array.from(document.querySelectorAll<SVGGElement>('[data-moon-key]'));
+        const moon = (key: string) => document.querySelector(`[data-moon-key="${key}"]`) as SVGGElement;
+        const card = () => screen.queryByTestId('moon-details');
+        /** Today, at the center of the viewport (UTC-offset station, so noon is 12:00Z). */
+        const TODAY = '2027-06-10';
+        let nextPointer = 10;
+        const tap = (el: Element, clientX = 150) => {
+            const pointerId = nextPointer++;
+            fireEvent.pointerDown(el, { pointerType: 'touch', pointerId, clientX, buttons: 1 });
+            fireEvent.pointerUp(el, { pointerType: 'touch', pointerId, clientX, buttons: 0 });
+        };
+        /** The rendered day keys, from the drawn window (whole UTC days here). */
+        const windowDays = () => {
+            const { min, max } = mockCapture.options.xAxis;
+            const out: { key: string; start: number; end: number }[] = [];
+            for (let t = min; t < max; t += MS_PER_DAY) {
+                out.push({ key: new Date(t).toISOString().slice(0, 10), start: t, end: t + MS_PER_DAY });
+            }
+            return out;
+        };
+        /** A moon's center x in the viewport, from the strip transform (no zoom stretch). */
+        const moonViewportX = (key: string) =>
+            transformX() + msToPx(ts(`${key}T12:00:00Z`) - mockCapture.options.xAxis.min, 15);
+        const clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v));
+
+        it('renders one moon per rendered day inside the strip', async () => {
+            render(uiAt(42));
+            await flush();
+            const strip = screen.getByTestId('tide-strip');
+            const row = screen.getByTestId('moon-row');
+            expect(strip.contains(row)).toBe(true);
+            const keys = moons().map((g) => g.getAttribute('data-moon-key'));
+            expect(keys).toEqual(windowDays().map((d) => d.key));
+            expect(row.getAttribute('width')).toBe(String(msToPx(mockCapture.options.xAxis.max - mockCapture.options.xAxis.min)));
+        });
+
+        it('hover opens the details card and leaving closes it', async () => {
+            render(uiAt(42));
+            await flush();
+            expect(card()).toBeNull();
+            fireEvent.pointerEnter(moon(TODAY), { pointerType: 'mouse' });
+            expect(card()).toBeInTheDocument();
+            expect(vp().contains(card())).toBe(true);
+            fireEvent.pointerLeave(moon(TODAY), { pointerType: 'mouse' });
+            expect(card()).toBeNull();
+        });
+
+        it('tap opens a pinned card; tapping the same moon closes it', async () => {
+            render(uiAt(42));
+            await flush();
+            tap(moon(TODAY));
+            expect(card()).toBeInTheDocument();
+            // A pinned card ignores mouse hover changes.
+            fireEvent.pointerLeave(moon(TODAY), { pointerType: 'mouse' });
+            expect(card()).toBeInTheDocument();
+            tap(moon(TODAY));
+            expect(card()).toBeNull();
+        });
+
+        it('tapping another moon moves the pinned card to it', async () => {
+            render(uiAt(42));
+            await flush();
+            tap(moon(TODAY));
+            const left0 = card()!.style.left;
+            tap(moon('2027-06-09'));
+            expect(card()).toBeInTheDocument();
+            expect(card()!.style.left).not.toBe(left0);
+        });
+
+        it('tapping elsewhere in the viewport closes a pinned card', async () => {
+            render(uiAt(42));
+            await flush();
+            tap(moon(TODAY));
+            expect(card()).toBeInTheDocument();
+            fireEvent.pointerDown(screen.getByTestId('hc'), { pointerType: 'touch', pointerId: 99, clientX: 150 });
+            expect(card()).toBeNull();
+            fireEvent.pointerUp(screen.getByTestId('hc'), { pointerType: 'touch', pointerId: 99, clientX: 150 });
+        });
+
+        it('a drag closes the card and a drag that starts on a moon does not open one', async () => {
+            render(uiAt(42));
+            await flush();
+            const x0 = transformX();
+            fireEvent.pointerDown(moon(TODAY), { pointerType: 'touch', pointerId: 1, clientX: 150, buttons: 1 });
+            fireEvent.pointerMove(moon(TODAY), { pointerType: 'touch', pointerId: 1, clientX: 190, buttons: 1 });
+            fireEvent.pointerUp(moon(TODAY), { pointerType: 'touch', pointerId: 1, clientX: 190, buttons: 0 });
+            expect(card()).toBeNull();
+            expect(transformX()).not.toBeCloseTo(x0);
+            act(() => {
+                jest.advanceTimersByTime(2000);
+            });
+            await flush();
+
+            // A card open when a drag starts (here, on its own moon) closes.
+            tap(moon(TODAY));
+            expect(card()).toBeInTheDocument();
+            fireEvent.pointerDown(moon(TODAY), { pointerType: 'touch', pointerId: 2, clientX: 150, buttons: 1 });
+            expect(card()).toBeInTheDocument();
+            fireEvent.pointerMove(moon(TODAY), { pointerType: 'touch', pointerId: 2, clientX: 110, buttons: 1 });
+            expect(card()).toBeNull();
+            fireEvent.pointerUp(moon(TODAY), { pointerType: 'touch', pointerId: 2, clientX: 110, buttons: 0 });
+            expect(card()).toBeNull();
+        });
+
+        it('zoom and keyboard movement close the card', async () => {
+            render(uiAt(42));
+            await flush();
+            tap(moon(TODAY));
+            expect(card()).toBeInTheDocument();
+            fireEvent.keyDown(vp(), { key: 'ArrowRight' });
+            act(() => {
+                jest.advanceTimersByTime(400);
+            });
+            await flush();
+            expect(card()).toBeNull();
+
+            // Zoom out first, so `+` really changes the scale.
+            fireEvent.keyDown(vp(), { key: '-' });
+            await flush();
+            const zoomedWidth = mockCapture.options.chart.width;
+            tap(moon(TODAY));
+            expect(card()).toBeInTheDocument();
+            fireEvent.keyDown(vp(), { key: '+' });
+            await flush();
+            expect(mockCapture.options.chart.width).not.toBe(zoomedWidth);
+            expect(card()).toBeNull();
+
+            tap(moon(TODAY));
+            expect(card()).toBeInTheDocument();
+            fireEvent.wheel(vp(), { deltaY: 100, ctrlKey: true, clientX: 150 });
+            expect(card()).toBeNull();
+            await act(async () => {
+                jest.advanceTimersByTime(WHEEL_SETTLE_MS);
+            });
+            await flush();
+
+            tap(moon(TODAY));
+            expect(card()).toBeInTheDocument();
+            fireEvent.keyDown(vp(), { key: 'Home' });
+            act(() => {
+                jest.advanceTimersByTime(600);
+            });
+            await flush();
+            expect(card()).toBeNull();
+        });
+
+        it('a resting mouse does not open cards while a wheel pan moves the view, and does after it settles', async () => {
+            render(uiAt(42));
+            await flush();
+            // Moons slide under a still cursor during the pan: no card.
+            fireEvent.wheel(vp(), { deltaX: 60, deltaY: 0 });
+            fireEvent.pointerEnter(moon(TODAY), { pointerType: 'mouse' });
+            expect(card()).toBeNull();
+            fireEvent.pointerLeave(moon(TODAY), { pointerType: 'mouse' });
+            fireEvent.pointerEnter(moon('2027-06-09'), { pointerType: 'mouse' });
+            expect(card()).toBeNull();
+            fireEvent.pointerLeave(moon('2027-06-09'), { pointerType: 'mouse' });
+
+            await act(async () => {
+                jest.advanceTimersByTime(WHEEL_SETTLE_MS);
+            });
+            await flush();
+            fireEvent.pointerEnter(moon(TODAY), { pointerType: 'mouse' });
+            expect(card()).toBeInTheDocument();
+            fireEvent.pointerLeave(moon(TODAY), { pointerType: 'mouse' });
+            expect(card()).toBeNull();
+        });
+
+        it('a resting mouse does not open cards during a key animation; a tap still does', async () => {
+            render(uiAt(42));
+            await flush();
+            fireEvent.keyDown(vp(), { key: 'ArrowRight' });
+            act(() => {
+                jest.advanceTimersByTime(100);
+            });
+            fireEvent.pointerEnter(moon(TODAY), { pointerType: 'mouse' });
+            expect(card()).toBeNull();
+            fireEvent.pointerLeave(moon(TODAY), { pointerType: 'mouse' });
+
+            act(() => {
+                jest.advanceTimersByTime(400);
+            });
+            await flush();
+            fireEvent.pointerEnter(moon(TODAY), { pointerType: 'mouse' });
+            expect(card()).toBeInTheDocument();
+            fireEvent.pointerLeave(moon(TODAY), { pointerType: 'mouse' });
+
+            // Taps are not gated by movement.
+            fireEvent.keyDown(vp(), { key: 'ArrowLeft' });
+            act(() => {
+                jest.advanceTimersByTime(100);
+            });
+            tap(moon(TODAY));
+            expect(card()).toBeInTheDocument();
+        });
+
+        it('opening a card hides the tide tooltip and crosshair', async () => {
+            render(uiAt(42));
+            await flush();
+            mockChart.tooltip.hide.mockClear();
+            mockChart.xAxis[0].removePlotLine.mockClear();
+            tap(moon(TODAY));
+            expect(card()).toBeInTheDocument();
+            expect(mockChart.tooltip.hide).toHaveBeenCalledWith(0);
+            expect(mockChart.xAxis[0].removePlotLine).toHaveBeenCalledWith('custom-crosshair');
+            tap(moon(TODAY));
+            expect(card()).toBeNull();
+
+            mockChart.tooltip.hide.mockClear();
+            mockChart.xAxis[0].removePlotLine.mockClear();
+            fireEvent.pointerEnter(moon(TODAY), { pointerType: 'mouse' });
+            expect(card()).toBeInTheDocument();
+            expect(mockChart.tooltip.hide).toHaveBeenCalledWith(0);
+            expect(mockChart.xAxis[0].removePlotLine).toHaveBeenCalledWith('custom-crosshair');
+        });
+
+        it('card is placed under its moon and clamped inside the viewport', async () => {
+            render(uiAt(42));
+            await flush();
+            const width = 300;
+            for (const key of [TODAY, '2027-06-09', '2027-06-11']) {
+                fireEvent.pointerEnter(moon(key), { pointerType: 'mouse' });
+                const expected = clamp(moonViewportX(key) - MOON_CARD_WIDTH / 2, 4, width - MOON_CARD_WIDTH - 4);
+                expect(parseFloat(card()!.style.left)).toBeCloseTo(expected);
+                expect(parseFloat(card()!.style.top)).toBe(MOON_ROW_HEIGHT + 4);
+                fireEvent.pointerLeave(moon(key), { pointerType: 'mouse' });
+            }
+            // The centered moon is not clamped; its neighbors are, one each side.
+            fireEvent.pointerEnter(moon(TODAY), { pointerType: 'mouse' });
+            expect(parseFloat(card()!.style.left)).toBeCloseTo(150 - MOON_CARD_WIDTH / 2);
+            fireEvent.pointerLeave(moon(TODAY), { pointerType: 'mouse' });
+            fireEvent.pointerEnter(moon('2027-06-09'), { pointerType: 'mouse' });
+            expect(parseFloat(card()!.style.left)).toBe(4);
+            fireEvent.pointerLeave(moon('2027-06-09'), { pointerType: 'mouse' });
+            fireEvent.pointerEnter(moon('2027-06-11'), { pointerType: 'mouse' });
+            expect(parseFloat(card()!.style.left)).toBe(width - MOON_CARD_WIDTH - 4);
+        });
+
+        it('shrinks the card to fit a viewport narrower than the card', async () => {
+            jest.spyOn(Element.prototype, 'clientWidth', 'get').mockReturnValue(240);
+            render(uiAt(42));
+            await flush();
+            fireEvent.pointerEnter(moon(TODAY), { pointerType: 'mouse' });
+            const cardWidth = 240 - 2 * 4;
+            expect(parseFloat(card()!.style.left)).toBe(4);
+            const gauge = card()!.querySelector('svg')!;
+            expect(gauge.getAttribute('width')).toBe(String(cardWidth - (MOON_CARD_WIDTH - GAUGE_WIDTH)));
+        });
+
+        it('a follow tick keeps a pinned card open and under its moon', async () => {
+            render(uiAt(42));
+            await flush();
+            tap(moon(TODAY));
+            const x0 = transformX();
+            act(() => {
+                jest.advanceTimersByTime(60_000);
+            });
+            await flush();
+            expect(transformX()).not.toBeCloseTo(x0, 3);
+            expect(card()).toBeInTheDocument();
+            expect(parseFloat(card()!.style.left)).toBeCloseTo(moonViewportX(TODAY) - MOON_CARD_WIDTH / 2);
+        });
+
+        it('no latitude renders northern moons', async () => {
+            const litPaths = () =>
+                moonDaysFor(windowDays(), () => 0)
+                    .filter((d) => d.fraction > 0.05 && d.fraction < 0.95)
+                    .map((d) => ({
+                        d,
+                        path: moon(d.key).querySelector('path[fill="#FFF3C4"]')!.getAttribute('d'),
+                        cx: msToPx(d.noon - mockCapture.options.xAxis.min, 15),
+                    }));
+
+            const { unmount } = render(uiAt(undefined));
+            await flush();
+            const north = litPaths();
+            expect(north.length).toBeGreaterThan(0);
+            expect(north.some(({ d }) => d.waxing)).toBe(true);
+            for (const { d, path, cx } of north) {
+                expect(path).toBe(moonLitPath(cx, MOON_CY, d.radius, d.fraction, d.waxing));
+            }
+            unmount();
+
+            render(uiAt(-14.3));
+            await flush();
+            const south = litPaths();
+            for (const { d, path, cx } of south) {
+                expect(path).toBe(moonLitPath(cx, MOON_CY, d.radius, d.fraction, !d.waxing));
+            }
+            expect(south.map((p) => p.path)).not.toEqual(north.map((p) => p.path));
+        });
+
+        it('station change closes the card', async () => {
+            const { rerender } = render(uiAt(42));
+            await flush();
+            tap(moon(TODAY));
+            expect(card()).toBeInTheDocument();
+            mockTideData = makeSeed('B');
+            rerender(uiAt(42));
+            await flush();
+            expect(card()).toBeNull();
+            expect(moons().length).toBeGreaterThan(0);
+        });
+
+        it('new data for the same window keeps the moons in place', async () => {
+            render(uiAt(42));
+            await flush();
+            const xs = () => moons().map((g) => g.querySelector('rect')!.getAttribute('x'));
+            const before = xs();
+            expect(before.length).toBe(windowDays().length);
+            const opts = mockCapture.options;
+            const day = mockCapture.options.xAxis.max - 12 * HOUR;
+            act(() => mockDays.ensureRange!(day, day + HOUR));
+            await flush();
+            // The data version bumped (new options) with the same window.
+            expect(mockCapture.options).not.toBe(opts);
+            expect(mockCapture.options.xAxis.min).toBe(opts.xAxis.min);
+            expect(xs()).toEqual(before);
         });
     });
 });

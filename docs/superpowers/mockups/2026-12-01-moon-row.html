@@ -1,0 +1,146 @@
+<style>
+  .chartcard { position:relative; background:#fff; border:1px solid #ddd; border-radius:10px; padding:10px 0 6px; margin:8px 0 22px; overflow:hidden; color:#333; }
+  .chartcard .cap { font-size:13px; color:#555; padding:0 12px 6px; }
+  .phone { width:375px; }
+  .desktop { width:900px; max-width:100%; }
+  .keygrid { display:grid; grid-template-columns: 110px repeat(8, 56px); gap:6px 4px; align-items:center; background:#fff; color:#333; padding:12px; border-radius:10px; border:1px solid #ddd; font-size:12px; width:max-content; }
+  .keygrid .h { font-weight:600; text-align:center; }
+  .tip { position:absolute; z-index:5; background:#fff; border:1px solid #bbb; border-radius:6px; padding:8px 10px; font-size:12px; line-height:1.45; color:#222; box-shadow:0 2px 8px rgba(0,0,0,.18); width:244px; pointer-events:none; }
+  .tip .muted { color:#666; }
+  .tip .king { color:#9A6B00; }
+  .note { font-size:13px; color:var(--text-secondary); margin:4px 0 0; }
+  svg text { font-family: -apple-system, system-ui, sans-serif; }
+  .moonhit { cursor:pointer; }
+</style>
+
+<h2>Moon row: final design</h2>
+<p class="subtitle">Daily moon at local noon. Size shows distance (16 px when farthest, 24 px when closest), "P" or "A" marks the perigee or apogee day, and a crown marks a king tide. <b>Tap or hover any moon</b> to see its details. Real moon data, Dec 2026, Pacific time; the tide curve is made up.</p>
+
+<h3>1 · Phone, default zoom: the king-tide full moon (details open)</h3>
+<div class="chartcard phone"><svg id="c1"></svg></div>
+
+<h3>2 · Phone, week view: Dec 18–24</h3>
+<div class="chartcard phone"><svg id="c2"></svg></div>
+
+<h3>3 · Desktop, default zoom: near apogee, two weeks earlier</h3>
+<div class="chartcard desktop"><svg id="c3"></svg></div>
+
+<h3>Icon key</h3>
+<div id="key"></div>
+<p class="note">Crown = a full or new moon within 361,000 km (about 3–4 a year). P/A only on the day of the closest or farthest point.</p>
+
+<script>
+(() => {
+const NS='http://www.w3.org/2000/svg';
+const rad=Math.PI/180, dayMs=864e5, HOUR=36e5, J1970=2440588, J2000=2451545, ob=rad*23.4397;
+const toDays=t=>t/dayMs-0.5+J1970-J2000;
+const RA=(l,b)=>Math.atan2(Math.sin(l)*Math.cos(ob)-Math.tan(b)*Math.sin(ob),Math.cos(l));
+const DEC=(l,b)=>Math.asin(Math.sin(b)*Math.cos(ob)+Math.cos(b)*Math.sin(ob)*Math.sin(l));
+function sun(d){const M=rad*(357.5291+0.98560028*d);const C=rad*(1.9148*Math.sin(M)+0.02*Math.sin(2*M)+0.0003*Math.sin(3*M));const L=M+C+rad*102.9372+Math.PI;return{dec:DEC(L,0),ra:RA(L,0)};}
+function moonC(d){const L=rad*(218.316+13.176396*d),M=rad*(134.963+13.064993*d),F=rad*(93.272+13.229350*d),D=rad*(297.8502+12.19074912*d),Ms=rad*(357.5291+0.98560028*d);
+ const l=L+rad*6.289*Math.sin(M),b=rad*5.128*Math.sin(F);
+ const dist=385000.56-20905.355*Math.cos(M)-3699.111*Math.cos(2*D-M)-2955.968*Math.cos(2*D)-569.925*Math.cos(2*M)+48.888*Math.cos(Ms)+246.158*Math.cos(2*D-2*M)-152.138*Math.cos(2*D-Ms-M)-170.733*Math.cos(2*D+M)-204.586*Math.cos(2*D-Ms)-129.62*Math.cos(M-Ms)+108.743*Math.cos(D)+104.755*Math.cos(Ms+M);
+ return{ra:RA(l,b),dec:DEC(l,b),dist};}
+function moon(t){const d=toDays(t),s=sun(d),m=moonC(d),sd=149598000;const phi=Math.acos(Math.sin(s.dec)*Math.sin(m.dec)+Math.cos(s.dec)*Math.cos(m.dec)*Math.cos(s.ra-m.ra));const inc=Math.atan2(sd*Math.sin(phi),m.dist-sd*Math.cos(phi));const ang=Math.atan2(Math.cos(s.dec)*Math.sin(s.ra-m.ra),Math.sin(s.dec)*Math.cos(m.dec)-Math.cos(s.dec)*Math.sin(m.dec)*Math.cos(s.ra-m.ra));return{f:(1+Math.cos(inc))/2,p:0.5+0.5*inc*(ang<0?-1:1)/Math.PI,dist:m.dist};}
+
+const OFF=-8*HOUR;
+const localMidnight=t=>{const l=t+OFF;return l-((l%dayMs)+dayMs)%dayMs-OFF;};
+const events=[];
+for(let t=Date.UTC(2026,10,20);t<Date.UTC(2027,0,10);t+=HOUR){
+  const a=moon(t),b=moon(t-HOUR),c=moon(t+HOUR);
+  if(a.dist<b.dist&&a.dist<c.dist)events.push({t,kind:'P',dist:a.dist});
+  if(a.dist>b.dist&&a.dist>c.dist)events.push({t,kind:'A',dist:a.dist});
+  for(const [q,name,short,full] of [[0.25,'1st Q','1Q','First quarter'],[0.5,'Full','F','Full moon'],[0.75,'3rd Q','3Q','Last quarter']]) if(b.p<q&&a.p>=q)events.push({t,kind:'phase',name,short,full,dist:a.dist});
+  if(b.p>0.9&&a.p<0.1)events.push({t,kind:'phase',name:'New',short:'N',full:'New moon',dist:a.dist});
+}
+const KING_KM=361000;
+const dayInfo=day=>{const end=day+dayMs,ev=events.filter(e=>e.t>=day&&e.t<end);const ph=ev.find(e=>e.kind==='phase');const pa=ev.find(e=>e.kind==='P'||e.kind==='A');
+  return{phase:ph,pa,tag:pa&&pa.kind,king:!!ph&&(ph.name==='Full'||ph.name==='New')&&ph.dist<KING_KM};};
+const R_MIN=8,R_MAX=12,D_PERI=356500,D_APO=406700;
+const closeness=dist=>Math.min(1,Math.max(0,(D_APO-dist)/(D_APO-D_PERI)));
+const radiusFor=dist=>R_MIN+(R_MAX-R_MIN)*closeness(dist);
+function el(tag,attrs,parent){const e=document.createElementNS(NS,tag);for(const k in attrs)e.setAttribute(k,attrs[k]);if(parent)parent.appendChild(e);return e;}
+function crown(g,cx,topY,w){const h=w*0.62,x0=cx-w/2;
+  el('path',{d:`M${x0},${topY} L${x0},${topY-h*0.55} L${x0+w*0.25},${topY-h*0.25} L${cx},${topY-h} L${x0+w*0.75},${topY-h*0.25} L${x0+w},${topY-h*0.55} L${x0+w},${topY} Z`,fill:'#F2B705',stroke:'#9A6B00','stroke-width':0.8,'stroke-linejoin':'round'},g);
+  for(const dx of [0,0.5,1]) el('circle',{cx:x0+w*dx,cy:topY-h*(dx===0.5?1:0.55)-0.6,r:1.1,fill:'#9A6B00'},g);}
+function drawMoon(g,cx,cy,r,m,{tag,king}={}){
+  el('circle',{cx,cy,r,fill:'#3E4A5B',stroke:'#8A96A6','stroke-width':1},g);
+  const f=m.f,waxing=m.p<0.5,rx=r*Math.abs(2*f-1),top=`${cx},${cy-r}`,bot=`${cx},${cy+r}`;
+  const d=waxing?`M${top} A${r},${r} 0 0 1 ${bot} A${rx},${r} 0 0 ${f<0.5?0:1} ${top}Z`:`M${top} A${r},${r} 0 0 0 ${bot} A${rx},${r} 0 0 ${f<0.5?1:0} ${top}Z`;
+  if(f>0.01)el('path',{d,fill:'#FFF3C4'},g);
+  el('circle',{cx,cy,r,fill:'none',stroke:'#8A96A6','stroke-width':1},g);
+  if(king)crown(g,cx,cy-r+1,Math.max(11,r*1.25));
+  if(tag){const tx=cx+r*0.85,ty=cy-r*0.85;el('rect',{x:tx-1,y:ty-6,width:11,height:12,rx:3,fill:tag==='P'?'#1565C0':'#78909C'},g);
+    const t=el('text',{x:tx+4.5,y:ty+3.5,'font-size':9,'font-weight':700,fill:'#fff','text-anchor':'middle'},g);t.textContent=tag;}
+}
+function tide(t){const m=moon(t-1.5*dayMs);const A=2.4*(1+0.3*Math.cos(4*Math.PI*m.p))*(1+0.22*(385000-m.dist)/21000);
+  return 3.4+A*Math.cos(2*Math.PI*(t-Date.UTC(2026,0,1,3))/(12.42*HOUR))+0.7*Math.cos(2*Math.PI*(t-Date.UTC(2026,0,1,9))/(24.84*HOUR));}
+const fmtDay=(t,short)=>{const d=new Date(t+OFF);const wd=d.toLocaleDateString('en-US',{timeZone:'UTC',weekday:'short'});return short?`${wd} ${d.getUTCDate()}`:`${wd} ${d.toLocaleDateString('en-US',{timeZone:'UTC',month:'short'})} ${d.getUTCDate()}`;};
+const fmtHr=t=>{const h=new Date(t+OFF).getUTCHours();return h===0?'12 AM':h===12?'12 PM':h<12?`${h} AM`:`${h-12} PM`;};
+const fmtTime=t=>new Date(t+OFF).toLocaleTimeString('en-US',{timeZone:'UTC',hour:'numeric',minute:'2-digit'});
+const km=n=>(Math.round(n/100)*100).toLocaleString();
+
+function phaseName(p){return p<0.25?'Waxing crescent':p<0.5?'Waxing gibbous':p<0.75?'Waning gibbous':'Waning crescent';}
+function relDays(fromDay,t){const n=Math.round((localMidnight(t)-fromDay)/dayMs);return n===0?'today':n===1?'tomorrow':`in ${n} days`;}
+function tipHTML(day){
+  const noon=day+12*HOUR,info=dayInfo(day),m=moon(noon),c=closeness(m.dist);
+  const title=info.phase?`<b>${info.phase.full}</b> · ${fmtDay(day)}, ${fmtTime(info.phase.t)}`:`<b>${phaseName(m.p)}</b> · ${fmtDay(day)}`;
+  let html=`${title}<br/><span class="muted">${Math.round(m.f*100)}% lit</span>`;
+  if(info.king)html+=`<div class="king" style="margin-top:4px"><b>♛ King tide:</b> full moon near perigee. Expect extra-high highs and extra-low lows over the next ~3 days.</div>`;
+  const gw=222;
+  html+=`<div style="margin:6px 0 2px"><b>${km(m.dist)} km</b> away</div>
+  <svg width="${gw}" height="32"><defs><linearGradient id="gg${day}" x1="0" x2="1"><stop offset="0" stop-color="#E3E8EF"/><stop offset="1" stop-color="#1565C0"/></linearGradient></defs>
+   <rect x="0" y="7" width="${gw}" height="8" rx="4" fill="url(#gg${day})"/>
+   <circle cx="${6+c*(gw-12)}" cy="11" r="6" fill="#fff" stroke="#333" stroke-width="1.5"/>
+   <text x="0" y="29" font-size="10" fill="#666">Farthest (apogee)</text><text x="${gw}" y="29" font-size="10" fill="#666" text-anchor="end">Closest (perigee)</text></svg>`;
+  if(info.pa){html+=`<div>${info.pa.kind==='P'?'Closest point (perigee)':'Farthest point (apogee)'} today at ${fmtTime(info.pa.t)}</div>`;}
+  else{const next=events.find(e=>(e.kind==='P'||e.kind==='A')&&e.t>noon);const closer=next.kind==='P';
+    html+=`<div>${closer?'↘ Getting closer':'↗ Moving away'} · ${closer?'perigee':'apogee'} ${fmtDay(localMidnight(next.t))} (${relDays(day,next.t)})</div>`;}
+  return html;
+}
+
+function chart(id,{width,pxPerHour,center,now,openDay}){
+  const svg=document.getElementById(id),card=svg.parentElement,H=320,MOON_ROW=44,top=MOON_ROW+6,bottom=56,plotH=H-top-bottom;
+  svg.setAttribute('width',width);svg.setAttribute('height',H);
+  const t0=center-(width/2)/pxPerHour*HOUR,t1=center+(width/2)/pxPerHour*HOUR;
+  const X=t=>(t-t0)/HOUR*pxPerHour,ymin=-1.5,ymax=8.5,Y=v=>top+(ymax-v)/(ymax-ymin)*plotH,week=pxPerHour<5;
+  el('rect',{x:0,y:0,width,height:MOON_ROW,fill:'#F7F9FC'},svg);
+  el('line',{x1:0,x2:width,y1:MOON_ROW,y2:MOON_ROW,stroke:'#E3E8EF'},svg);
+  for(let v=0;v<=8;v+=2)el('line',{x1:0,x2:width,y1:Y(v),y2:Y(v),stroke:'#EEE'},svg);
+  const tip=document.createElement('div');tip.className='tip';tip.style.display='none';card.appendChild(tip);
+  const show=(day,cx)=>{tip.innerHTML=tipHTML(day);tip.style.display='block';const w=266;tip.style.left=Math.max(4,Math.min(cx-w/2,width-w-4))+'px';tip.style.top=(10+MOON_ROW+4)+'px';};
+  const moonsG=el('g',{},svg);
+  for(let d=localMidnight(t0)-dayMs;d<t1+dayMs;d+=dayMs){
+    el('line',{x1:X(d),x2:X(d),y1:top,y2:H-bottom+20,stroke:'#BDBDBD'},svg);
+    const lt=el('text',{x:X(d)+4,y:H-8,'font-size':12,fill:'#757575'},svg);lt.textContent=fmtDay(d,week);
+    if(!week)for(let h=d;h<d+dayMs;h+=6*HOUR){const tx=el('text',{x:X(h),y:H-bottom+16,'font-size':11,fill:'#666','text-anchor':'middle'},svg);tx.textContent=fmtHr(h);}
+    const noon=d+12*HOUR,info=dayInfo(d),m=moon(noon),r=radiusFor(m.dist),cx=X(noon),cy=MOON_ROW/2+4;
+    const g=el('g',{class:'moonhit'},moonsG);
+    el('rect',{x:cx-18,y:0,width:36,height:MOON_ROW,fill:'transparent'},g);
+    drawMoon(g,cx,cy,r,m,{tag:info.tag,king:info.king});
+    if(info.phase){const l2=el('text',{x:cx+r+(info.tag?12:5),y:cy+4,'font-size':week?10:12,'font-weight':600,fill:info.king?'#9A6B00':'#455A64'},svg);l2.textContent=week?info.phase.short:info.phase.name;}
+    g.addEventListener('mouseenter',()=>show(d,cx));g.addEventListener('click',()=>show(d,cx));
+    g.addEventListener('mouseleave',()=>{if(d!==openDay)tip.style.display='none';else show(d,cx);});
+    if(d===openDay)setTimeout(()=>show(d,cx));
+  }
+  let p='';for(let t=t0-HOUR;t<=t1+HOUR;t+=6*60e3)p+=(p?'L':'M')+X(t).toFixed(1)+','+Y(tide(t)).toFixed(1);
+  el('path',{d:p,fill:'none',stroke:'#4A90E2','stroke-width':2},svg);
+  for(let v=0;v<=8;v+=2){const tx=el('text',{x:4,y:Y(v)-3,'font-size':11,fill:'#666'},svg);tx.textContent=v+' ft';}
+  if(now){el('line',{x1:X(now),x2:X(now),y1:top,y2:H-bottom,stroke:'#FF4444','stroke-width':2},svg);const n=el('text',{x:X(now)-8,y:top+14,'font-size':12,fill:'#FF4444','text-anchor':'end'},svg);n.textContent='Now';}
+  svg.appendChild(moonsG);
+}
+chart('c1',{width:375,pxPerHour:15,center:Date.UTC(2026,11,24,4),openDay:localMidnight(Date.UTC(2026,11,23,20))});
+chart('c2',{width:375,pxPerHour:375/168,center:Date.UTC(2026,11,21,20)});
+chart('c3',{width:900,pxPerHour:15,center:Date.UTC(2026,11,10,20),now:Date.UTC(2026,11,10,1)});
+
+const key=document.getElementById('key');
+let html='<div class="keygrid"><div></div>';
+['New','Wax. cresc.','1st Q','Wax. gibb.','Full','Wan. gibb.','3rd Q','Wan. cresc.'].forEach(n=>html+=`<div class="h">${n}</div>`);
+for(const [label,dist,tag] of [['Apogee (far)',D_APO,'A'],['Average',381600,null],['Perigee (close)',D_PERI,'P']]){
+  html+=`<div>${label}</div>`;
+  for(let i=0;i<8;i++)html+=`<div><svg width="56" height="44" data-p="${i/8}" data-d="${dist}" data-tag="${tag&&(i===0||i===4)?tag:''}" data-king="${tag==='P'&&(i===0||i===4)?1:''}"></svg></div>`;
+}
+key.innerHTML=html+'</div>';
+key.querySelectorAll('svg').forEach(s=>{const p=+s.dataset.p,f=(1-Math.cos(2*Math.PI*p))/2;drawMoon(s,22,26,radiusFor(+s.dataset.d),{p:p+1e-6,f},{tag:s.dataset.tag||null,king:!!s.dataset.king});});
+})();
+</script>
