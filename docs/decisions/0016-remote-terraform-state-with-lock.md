@@ -42,6 +42,10 @@ together.
 in use was presumably created another way; confirm before re-running bootstrap
 or relying on it to recreate state storage.
 
+**Amended 2026-12-10 (#40):** `bootstrap/main.tf` now names the bucket
+`flowebb-terraform-state-bucket`, matching the prod backend. The empty
+`flowebb-terraform-state` bucket in the account is an unused leftover.
+
 ## Alternatives rejected
 
 - Local state files: not shareable between CI and the owner, and easy to lose
