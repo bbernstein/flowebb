@@ -33,6 +33,11 @@ falling tide", `COLOR_GREEN` "For rising tide") are misleading. Red and green
 mark low and high water, not direction, and `calculateTideColor` does not use
 those constants; it builds the red and green channels directly.
 
+**Amended 2026-12-10 (#42):** the unused `COLOR_RED` and `COLOR_GREEN`
+constants were removed from `config.h`. The 30–60 second wave period now
+lives in `config.h` as `MIN_WAVE_INTERVAL` and `MAX_WAVE_INTERVAL`, which
+`LedController` uses directly.
+
 ## Alternatives rejected
 
 - Full brightness and fast animation: wasteful on battery. Brightness and the
