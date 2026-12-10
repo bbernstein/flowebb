@@ -81,6 +81,14 @@ Before changing a field, search for it in `web/src/` and `firmware/src/`.
   merge-commit exception.)
 - Before committing, run lint and tests for every platform you changed.
 - Every code change needs unit tests that cover it.
+- Keep the docs in step with the code, in the same PR. After a change, check
+  every doc that describes what you touched, and fix any statement the change
+  made false: the platform's `README.md` and `CLAUDE.md` (directory map,
+  commands, versions, API fields it reads), the root `README.md`,
+  `docs/architecture.md`, and this file's routing and commands tables. Add or
+  amend a decision record when behavior changes. Do not rewrite past decision
+  records, plans, or specs; supersede or amend them instead. If you find drift
+  you are not fixing, say so in your report or open an issue.
 - If a change makes an existing test fail, ask the owner before changing
   the test.
 - Write a descriptive commit message stating what changed and why.
