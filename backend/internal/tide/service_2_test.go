@@ -192,8 +192,14 @@ func TestGetCurrentTideForStation_DateRangeValidation(t *testing.T) {
 }
 
 func TestTideTypeDetermination(t *testing.T) {
-	// Create test predictions with known rising/falling patterns
-	now := time.Now()
+	// Create test predictions with known rising/falling patterns.
+	// Use a fixed mid-day time in the station's zone, not the wall clock:
+	// with nil start/end the service keeps only the station's local day, so
+	// during the first local hour the now-1h point would fall on the previous
+	// day and be filtered out (issue #44).
+	location, err := time.LoadLocation("America/Los_Angeles")
+	require.NoError(t, err)
+	now := time.Date(2024, time.June, 15, 12, 0, 0, 0, location)
 	predictions := []models.TidePrediction{
 		{Timestamp: now.Add(-1 * time.Hour).UnixMilli(), Height: 1.0},
 		{Timestamp: now.UnixMilli(), Height: 2.0}, // Current (rising)
@@ -237,6 +243,7 @@ func TestTideTypeDetermination(t *testing.T) {
 		HttpClient:      httpClient,
 		StationFinder:   stationFinder,
 		PredictionCache: cache,
+		Now:             func() time.Time { return now },
 	}
 
 	response, err := service.GetCurrentTideForStation(context.Background(), "TEST001", nil, nil)
