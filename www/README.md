@@ -11,3 +11,8 @@ npm test       # node:test checks of site/ (SEO tags, links, JSON-LD, robots, si
 ```
 
 `site/` is exactly what gets uploaded to S3. See `CLAUDE.md` for rules.
+
+The apex `flowebb.com` redirects to `www` through a CloudFront function in
+`infra/terraform/modules/www_site/`. Merging a PR that touches `www/**` deploys
+the site via `.github/workflows/deploy-www.yml` (S3 sync + CloudFront
+invalidation). See [0035](../docs/decisions/0035-www-landing-site.md).

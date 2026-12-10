@@ -15,12 +15,12 @@ Read the root `CLAUDE.md` first. Run every command below from `web/`.
 | Path | Contents |
 |---|---|
 | `src/app/` | App Router entry (`layout.tsx`, `page.tsx`, `providers.tsx`) |
-| `src/components/` | `TideInfo`, `TideChart`, `Map`, `LocationButton`, `BuildInfo`, `MoonRow`, `MoonIcon`, `MoonDetails` |
+| `src/components/` | `TideInfo`, `TideChart` (+ `tideChartOptions`, `YAxisOverlay`), `Map`, `LocationButton`, `BuildInfo`, `MoonRow`, `MoonIcon`, `MoonDetails` |
 | `src/context/` | `TideContext`, `StationContext`: GraphQL queries and state |
 | `src/apollo/client.ts` | Apollo client setup |
 | `src/config/environment.ts` | reads `NEXT_PUBLIC_API_URL` (defaults to `http://localhost:8080`) |
 | `src/hooks/` | `useTideDays` (per-station-day cache and fetch), `useChartPan` (drag, momentum, wheel, keys), `useElementWidth` |
-| `src/types/`, `src/utils/` | types; utilities (including `moon`, `moonDays`, `moonText`) with tests in `src/utils/__tests__/` |
+| `src/types/`, `src/utils/` | types; utilities (chart scale/zoom/pan/momentum, `tideDays`, `dateTime`, `storage`, `initialLocation`, `moon`, `moonDays`, `moonText`) with tests in `src/utils/__tests__/` |
 | `scripts/deploy-frontend.sh` | build + S3 sync + CloudFront invalidation |
 
 ## Commands

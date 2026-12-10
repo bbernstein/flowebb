@@ -1,6 +1,11 @@
-# ESP32-S3 Tide Tracker
+# FlowEbb firmware: ESP32-S3 tide LED
 
-An ESP32-S3 based tide tracking device that displays tide status using a NeoPixel LED. The LED color and animation indicate the current tide state (rising/falling) and time until the next tide extreme.
+An ESP32-S3 device that shows the tide with one NeoPixel LED. It fetches tide
+data from the FlowEbb GraphQL API (`https://api.flowebb.com/graphql`) over
+Wi-Fi, caches it, and sets the LED color from the current water level.
+
+Rules for contributors and agents, and the API fields the device depends on,
+are in [`CLAUDE.md`](CLAUDE.md).
 
 ## Features
 
@@ -9,7 +14,7 @@ An ESP32-S3 based tide tracking device that displays tide status using a NeoPixe
 - Automatic time synchronization via NTP
 - Persistent storage of tide data
 - Automatic recovery and failsafe mechanisms
-- WiFi connectivity with connection monitoring
+- Wi-Fi connectivity with connection monitoring
 
 ## Hardware Requirements
 
@@ -34,11 +39,13 @@ An ESP32-S3 based tide tracking device that displays tide status using a NeoPixe
    cd flowebb/firmware
    ```
 
-2. Copy and configure WiFi credentials:
+2. Copy and configure Wi-Fi credentials:
    ```bash
    cp src/config/wifi_credentials.h.template src/config/wifi_credentials.h
    ```
-   Edit `src/config/wifi_credentials.h` with your WiFi credentials and API endpoint.
+   Edit `src/config/wifi_credentials.h` with your Wi-Fi credentials. Keep
+   `TIDE_API_ENDPOINT` as `https://api.flowebb.com/graphql` unless you run your
+   own backend. This file is gitignored; never commit it.
 
 3. Configure your location:
    Edit `src/config/config.h` and update:
@@ -46,21 +53,36 @@ An ESP32-S3 based tide tracking device that displays tide status using a NeoPixe
    - `TIDE_STATION_ID` with your nearest NOAA tide station ID
    - Time zone settings (`GMT_OFFSET_SEC` and `DAYLIGHT_OFFSET_SEC`)
 
-4. Build and upload using PlatformIO:
+4. Run the host unit tests (no device needed):
+   ```bash
+   pio test -e native
+   ```
+
+5. Build and upload using PlatformIO:
    ```bash
    pio run -t upload
    ```
 
-5. Monitor serial output:
+6. Monitor serial output (115200 baud):
    ```bash
    pio device monitor
    ```
 
 ## LED Indicators
 
-- Red -> Green: Rising tide
-- Green -> Red: Falling tide
-- Blue animation: Wave effect just to feel like the sea
+The color tracks the water level between the surrounding low and high
+([0031](../docs/decisions/0031-led-color-semantics.md)):
+
+- Red at low water, green at high water, blended in between. A rising tide
+  moves red → green; a falling tide moves green → red.
+- A faint blue component follows a slow wave (a random 30–60 second period),
+  as a sign the device is alive.
+
+The main loop stays awake. It fetches new tide data only when the cached data
+is stale, and backs off after failed fetches
+([0039](../docs/decisions/0039-firmware-fetch-backoff-and-cache-validation.md)).
+Deep sleep is currently off; see [0027](../docs/decisions/0027-deep-sleep-programming-guard.md)
+before re-enabling it.
 
 ## Configuration
 
@@ -74,9 +96,15 @@ Key configuration files:
 To modify or extend this project:
 
 1. Main application logic is in `src/main.cpp`
-2. LED control logic is in `src/display/LedController.cpp`
-3. Tide data processing is in `src/services/TideService.cpp`
+2. LED control logic is in `src/display/LedController.cpp`; level-to-color math is in `src/display/TideInterval.cpp`
+3. The GraphQL request and response parsing are in `src/services/TideService.cpp`
 4. Data models are in `src/models/`
+5. Host unit tests are in `test/native/` (`pio test -e native`). Keep testable
+   logic free of `Arduino.h` so it can run there
+   ([0037](../docs/decisions/0037-firmware-host-unit-tests.md)).
+
+CI runs `pio test -e native` on firmware PRs but does not build the ESP32
+image, so run `pio run` before opening a PR.
 
 ## Troubleshooting
 
@@ -97,15 +125,12 @@ To modify or extend this project:
 
 ## Contributing
 
-1. Fork the repository
-2. Create your feature branch
-3. Commit your changes
-4. Push to the branch
-5. Create a Pull Request
+Work on a branch of the FlowEbb monorepo and open a PR. See the root
+[`CLAUDE.md`](../CLAUDE.md) for repo rules.
 
 ## License
 
-This project is licensed under the MIT License - see the LICENSE file for details.
+The firmware is licensed under the MIT License; see [`LICENSE`](LICENSE).
 
 ## Acknowledgments
 
@@ -116,17 +141,16 @@ This project is licensed under the MIT License - see the LICENSE file for detail
 ## Project Structure
 
 ```
-esp32-tide-tracker/
+firmware/
 ├── src/
-│   ├── main.cpp           # Main application code
-│   ├── config/           # Configuration files
-│   ├── display/          # LED control code
-│   ├── models/           # Data structures
-│   ├── services/         # Core services
-│   ├── storage/          # Data persistence
-│   └── utils/            # Utility functions
-├── lib/                  # Project libraries
-├── include/             # Header files
-├── test/                # Test files
-└── docs/                # Documentation
+│   ├── main.cpp          # setup/loop
+│   ├── config/           # config.h and the Wi-Fi credentials template
+│   ├── display/          # LED control and level-to-color math
+│   ├── models/           # tide data and extremes
+│   ├── services/         # Wi-Fi, NTP time, GraphQL tide fetch, fetch backoff
+│   ├── storage/          # Preferences persistence
+│   └── utils/            # JSON helpers
+├── lib/                  # project libraries (none today)
+├── test/native/          # host-side Unity tests
+└── platformio.ini        # esp32-s3 env (default) and native test env
 ```

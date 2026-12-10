@@ -12,10 +12,11 @@ Read the root `CLAUDE.md` first.
 
 | Path | Contents |
 |---|---|
-| `terraform/environments/prod/` | **the prod root module**: `main.tf`, `variables.tf`, `terraform.tfvars.example` |
+| `terraform/environments/prod/` | **the prod root module**: `main.tf`, `variables.tf`, `terraform.tfvars.example`, `outputs.test.mjs` |
 | `terraform/modules/compute/` | Lambda functions, API Gateway |
 | `terraform/modules/storage/` | S3 buckets, DynamoDB tables |
-| `terraform/modules/edge_networking/` | CloudFront, DNS records |
+| `terraform/modules/edge_networking/` | CloudFront for the web app (`app.flowebb.com`), API DNS records |
+| `terraform/modules/www_site/` | landing page (`www.flowebb.com`): S3 bucket, CloudFront distribution, apex-redirect CloudFront function, DNS |
 | `terraform/modules/base_networking/` | ACM certificate and its DNS validation records |
 | `terraform/modules/iam/` | IAM roles and policies |
 | `terraform/modules/github_actions/` | GitHub OIDC provider and the CI role `flowebb-github-actions-prod` |
@@ -68,8 +69,11 @@ infra PR and fails if the plan shows changes, so the owner must review them.
   name `flowebb-graphql-prod`, buckets, DynamoDB tables, the CloudFront
   distribution) is a cross-platform change. Check `.github/workflows/` and
   `backend/` for references.
-- There are no unit tests for Terraform. `fmt`, `tflint`, and a clean `plan`
-  are the verification.
+- Terraform itself has no unit tests. `fmt`, `tflint`, and a clean `plan`
+  are the verification. A few `node:test` files (`*.test.mjs`) check the
+  apex-redirect function and the text of key `.tf` files; run them from the repo
+  root with `node --test 'infra/terraform/**/*.test.mjs'`. CI runs them in the
+  `www-test` job, which also triggers on infra changes.
 
 ## Never commit secrets or private data
 
