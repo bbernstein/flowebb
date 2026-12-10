@@ -107,7 +107,7 @@ What was chosen, stated so it can be checked against the code.
 Each option considered, and why it lost.
 
 ## Platforms
-backend / web / infra / firmware / apps: which ones this constrains.
+backend / web / www / infra / firmware / apps: which ones this constrains.
 
 ## Source
 Where this came from (PR, issue, design doc, or a summarized prior discussion).

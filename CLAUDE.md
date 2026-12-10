@@ -2,8 +2,9 @@
 
 FlowEbb is a tide-tracking platform. A Go GraphQL API on AWS Lambda serves NOAA
 tide predictions and stations at `https://api.flowebb.com/graphql`. A Next.js
-static site and an ESP32 LED device consume it. Terraform manages all AWS
-resources. See `docs/architecture.md` for components and data flow.
+static site (`app.flowebb.com`) and an ESP32 LED device consume it. A static
+landing page (`www.flowebb.com`) links to the app and makes no API calls.
+Terraform manages all AWS resources. See `docs/architecture.md` for components and data flow.
 
 ## Never commit secrets or private data
 
@@ -60,16 +61,17 @@ Before changing a field, search for it in `web/src/` and `firmware/src/`.
 
 ## Cross-platform change protocol
 
-1. Identify every affected platform from the routing table.
+1. Identify every affected platform from the routing table. (`www/` makes no
+   API calls, so it is only affected when the landing page's claims change.)
 2. Change the contract first: edit `backend/graph/schema.graphql` and keep
    it backward compatible.
 3. Dispatch one agent per affected platform **in parallel** using the
-   definitions in `.claude/agents/` (`backend`, `web`, `infra`, `firmware`).
+   definitions in `.claude/agents/` (`backend`, `web`, `www`, `infra`, `firmware`).
    Give each one the agreed schema change and the exact task for its
    platform. Each works only inside its own directory.
 4. Collect their reports. Check that each ran its platform's lint and tests.
 5. Ship one branch and one PR for the whole feature.
-6. Deploy order: infra → backend → web/apps. Firmware goes last, and the
+6. Deploy order: infra → backend → web/www/apps. Firmware goes last, and the
    backend must never require a firmware update to work.
 
 ## Git rules

@@ -23,8 +23,10 @@ Read the root `CLAUDE.md` first. Run every command below from `backend/`.
 | `internal/station/` | NOAA station client |
 | `internal/cache/` | LRU, DynamoDB, and S3 caches |
 | `internal/config/` | env-driven config (`CACHE_*` variables) |
+| `internal/timezone/` | lat/lon to IANA zone lookup for stations ([0038](../docs/decisions/0038-backend-noaa-gmt-and-iana-station-zone.md)) |
 | `internal/models/`, `internal/api/`, `internal/handler/`, `pkg/http/` | models, handlers, HTTP client |
-| `scripts/` | local helpers (DynamoDB init, local run) |
+| `scripts/` | local helpers (DynamoDB init, local run via SAM) |
+| `template.yaml`, `samconfig.toml` | SAM template for local runs (`sam local start-api`) |
 | `docker-compose.yml` | DynamoDB Local + admin UI for local dev |
 
 ## Commands
@@ -89,6 +91,8 @@ Key decisions:
 - [0002: Cache the full NOAA station list as one S3 object](../docs/decisions/0002-station-list-cached-as-one-s3-object.md)
 - [0018: Cache sizes and TTLs come from CACHE_* environment variables](../docs/decisions/0018-cache-sizes-and-ttls-from-env.md)
 - [0015: The backend handles all tide times in the station's local zone](../docs/decisions/0015-backend-times-in-station-local-zone.md)
+- [0038: Backend fetches NOAA in GMT and uses a lat/lon-derived IANA zone](../docs/decisions/0038-backend-noaa-gmt-and-iana-station-zone.md)
+- [0041: The GraphQL server uses gqlgen's built-in parsed-query LRU, not a custom cache](../docs/decisions/0041-gqlgen-builtin-query-cache.md)
 - [0008: Use NOAA's predictions, not our own harmonic tide calculation](../docs/decisions/0008-noaa-predictions-not-harmonic-calculation.md)
 - [0020: NOAA failures become typed errors, and must not pass as empty data](../docs/decisions/0020-noaa-errors-typed-and-502.md)
 - [0028: Backend tests: 80% coverage without generated code, injected dependencies, no real NOAA or AWS](../docs/decisions/0028-backend-testing-and-coverage.md)
