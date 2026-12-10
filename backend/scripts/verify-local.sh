@@ -1,7 +1,8 @@
 #!/bin/bash
 set -e
 
-export COVERAGE_THRESHOLD=90
+# Keep in step with .github/workflows/verify.yml (backend jobs).
+export COVERAGE_THRESHOLD=80
 export PAGER=""
 
 ROOT_DIR=$(dirname "$0")/..
@@ -10,12 +11,15 @@ cd $ROOT_DIR
 # Backend Go checks
 go tool gqlgen generate
 go mod tidy
-golangci-lint run ./...
+# Same pinned version as CI. golangci-lint must be built with a Go at least as
+# new as go.mod's; `go run pkg@version` ignores go.mod's toolchain, so pass the
+# Go version this module selects.
+GOTOOLCHAIN="$(go env GOVERSION)" go run github.com/golangci/golangci-lint/cmd/golangci-lint@v1.64.8 run --timeout=5m
 go test -race ./...
 
 
 mkdir -p test-results
-# Run tests with coverage and enforce minimum threshold (e.g., 80%)
+# Run tests with coverage and enforce the minimum threshold (as CI does)
 ENV=development
 go test -covermode=atomic -coverpkg="$(go list ./... | grep -v graph/generated | grep -v graph/model | tr '\n' ',')" ./... -coverprofile=test-results/coverage.out
 # Check if coverage meets threshold

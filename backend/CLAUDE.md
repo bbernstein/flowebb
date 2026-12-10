@@ -38,7 +38,9 @@ Read the root `CLAUDE.md` first. Run every command below from `backend/`.
 # does not build on Go 1.25.
 rm -rf graph/generated graph/model && go tool gqlgen generate
 
-# Lint (golangci-lint v1; .golangci.yml is a v1 config, so v2 will reject it)
+# Lint (golangci-lint v1; .golangci.yml is a v1 config, so v2 will reject it).
+# If your system Go is older than go.mod's, prefix with GOTOOLCHAIN="$(go env GOVERSION)":
+# `go run pkg@version` ignores go.mod, and a linter built with an older Go refuses to run.
 go run github.com/golangci/golangci-lint/cmd/golangci-lint@v1.64.8 run --timeout=5m
 
 # Test
