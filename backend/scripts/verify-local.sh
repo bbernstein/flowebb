@@ -2,7 +2,7 @@
 set -e
 
 # Keep in step with .github/workflows/verify.yml (backend jobs).
-export COVERAGE_THRESHOLD=80
+export COVERAGE_THRESHOLD=90
 export PAGER=""
 
 ROOT_DIR=$(dirname "$0")/..

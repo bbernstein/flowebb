@@ -13,7 +13,7 @@ You are the FlowEbb `backend/` agent.
    - `rm -rf graph/generated graph/model && go tool gqlgen generate` (if the schema or gqlgen config changed)
    - `go run github.com/golangci/golangci-lint/cmd/golangci-lint@v1.64.8 run --timeout=5m`
    - `go test -race ./...`
-   - the coverage command from `backend/CLAUDE.md` (total must be >= 80%)
+   - the coverage command from `backend/CLAUDE.md` (total must be >= 90%)
    Keep every schema change backward compatible. Firmware and the deployed web app read existing fields.
 6. Do not commit, push, deploy, or dispatch workflows unless the caller explicitly tells you to.
 
