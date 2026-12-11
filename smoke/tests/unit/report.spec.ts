@@ -3,10 +3,12 @@ import {
   buildComment,
   buildIssue,
   buildSlackMessage,
+  buildSlackTestMessage,
   failuresFromReport,
   fileIssue,
   ISSUE_LABEL,
   notifySlack,
+  sendSlackTest,
   type RunInfo,
 } from '../../src/report.ts';
 
@@ -138,4 +140,24 @@ test('notifySlack posts JSON and throws on an error status', async () => {
   await expect(notifySlack(fakeFetch([{ status: 404 }]).fn, 'https://hooks.example/x', { text: 'hi' })).rejects.toThrow(
     'HTTP 404',
   );
+});
+
+test('buildSlackTestMessage says it is a test and links the run', () => {
+  const m = buildSlackTestMessage(run);
+  expect(m.text).toContain('Test message');
+  expect(m.text).toContain('No action needed');
+  expect(m.text).toContain(run.runUrl);
+});
+
+test('sendSlackTest posts the test message', async () => {
+  const f = fakeFetch([{ status: 200 }]);
+  expect(await sendSlackTest(f.fn, 'https://hooks.example/x', run)).toContain('Slack test message sent');
+  expect(f.calls[0]).toMatchObject({ url: 'https://hooks.example/x', method: 'POST' });
+  expect(String(f.calls[0].body?.text)).toContain('Test message');
+});
+
+test('sendSlackTest fails when the webhook is missing or rejects the message', async () => {
+  await expect(sendSlackTest(fakeFetch([]).fn, undefined, run)).rejects.toThrow('SLACK_WEBHOOK_URL is not set');
+  await expect(sendSlackTest(fakeFetch([]).fn, '', run)).rejects.toThrow('SLACK_WEBHOOK_URL is not set');
+  await expect(sendSlackTest(fakeFetch([{ status: 403 }]).fn, 'https://hooks.example/x', run)).rejects.toThrow('HTTP 403');
 });

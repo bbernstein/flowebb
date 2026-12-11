@@ -51,6 +51,7 @@ change it). To point it at other hosts, set `SMOKE_API_URL`, `SMOKE_APP_URL`,
 | `npm test` | Offline unit tests for the helpers and the failure reporter (`tests/unit/`). Safe anywhere; this is what PR CI runs. |
 | `npm run smoke` | The live smoke test against production (`tests/smoke/`) |
 | `npm run report-failure` | Files the failure issue and Slack message. Only CI runs this. |
+| `npm run notify-test` | Sends a Slack test message to `SLACK_WEBHOOK_URL`. CI runs this for a manual run with `test_notification`. |
 
 The `smoke` project retries a failed test once. A test that passes only on the
 retry is reported as flaky.
@@ -65,6 +66,14 @@ retry is reported as flaky.
 - daily at 13:17 UTC (`schedule`), to catch NOAA or third-party breakage
   between deploys;
 - on demand (`workflow_dispatch`).
+
+### Check the Slack setup
+
+Run **Smoke Test** by hand (Actions → Smoke Test → Run workflow) with
+**test_notification** checked. That run skips the smoke test and files no
+issue. It only posts a test message to Slack through the same webhook a real
+failure uses. The run fails if `SLACK_WEBHOOK_URL` is not set or Slack rejects
+the message.
 
 PR CI (`verify.yml`, job `smoke-check`) never hits production. It type-checks
 and runs the unit tests when `smoke/**` or a workflow changes.

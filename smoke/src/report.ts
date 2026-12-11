@@ -156,6 +156,25 @@ export async function fileIssue(fetchFn: Fetch, token: string, run: RunInfo, fai
   return String(created.html_url);
 }
 
+export function buildSlackTestMessage(run: RunInfo): { text: string } {
+  return {
+    text: `:white_check_mark: Test message from the FlowEbb smoke test (${run.trigger}). Slack alerts for production smoke failures are set up. No action needed.\nRun: <${run.runUrl}|view run>`,
+  };
+}
+
+/**
+ * Sends the Slack test message for a manual run with test_notification set.
+ * Returns the line to log. Throws when the webhook is missing or rejects the
+ * message, so the run goes red and the setup problem is visible.
+ */
+export async function sendSlackTest(fetchFn: Fetch, webhookUrl: string | undefined, run: RunInfo): Promise<string> {
+  if (!webhookUrl) {
+    throw new Error('SLACK_WEBHOOK_URL is not set. Add it as a repository secret (Settings > Secrets and variables > Actions).');
+  }
+  await notifySlack(fetchFn, webhookUrl, buildSlackTestMessage(run));
+  return 'Slack test message sent. Check the channel the webhook posts to.';
+}
+
 export async function notifySlack(fetchFn: Fetch, webhookUrl: string, message: { text: string }): Promise<void> {
   const res = await fetchFn(webhookUrl, {
     method: 'POST',
