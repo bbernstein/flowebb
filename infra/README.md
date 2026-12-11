@@ -57,9 +57,10 @@ owner reviews the plan and merges. See [`CLAUDE.md`](CLAUDE.md).
 ## State
 
 Remote state lives in S3 bucket `flowebb-terraform-state-bucket` with lock table
-`terraform-state-lock` (`us-east-1`). The bootstrap config was used once to
-create them. Note that `bootstrap/main.tf` names its bucket
-`flowebb-terraform-state`, not the bucket the prod backend uses; do not re-run
-it without checking with the owner.
+`terraform-state-lock` (`us-east-1`). `bootstrap/` defines that bucket and
+table. Both already exist, so bootstrap is only for recreating state storage
+in a fresh account; do not run it without checking with the owner. An empty
+bucket named `flowebb-terraform-state` is a leftover from an older bootstrap
+name and is not used.
 
 If a plan reports a stuck lock, ask the owner. Do not `force-unlock`.

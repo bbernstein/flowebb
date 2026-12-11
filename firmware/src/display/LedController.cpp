@@ -70,10 +70,7 @@ void LedController::updateWaveAnimation(unsigned long currentMillis) {
     static unsigned long waveCycleDuration = 0;
     const uint8_t MIN_BLUE = 0;
     const uint8_t MAX_BLUE = 16; // Reduced max blue for power saving
-    
-    // Increased wave intervals for power saving
-    const unsigned long MIN_WAVE_INTERVAL = 30000;  // 30 seconds
-    const unsigned long MAX_WAVE_INTERVAL = 60000;  // 60 seconds
+    // MIN_WAVE_INTERVAL and MAX_WAVE_INTERVAL come from config/config.h.
 
     if ((currentMillis >= nextWaveTime) || (waveCycleStartTime == 0)) {
         waveCycleDuration = random(MIN_WAVE_INTERVAL, MAX_WAVE_INTERVAL);

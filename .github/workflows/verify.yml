@@ -8,7 +8,7 @@ on:
 env:
   AWS_REGION: us-east-1
   TF_VERSION: 1.5.0
-  COVERAGE_THRESHOLD: 80
+  COVERAGE_THRESHOLD: 90
 
 permissions:
   contents: read
@@ -116,7 +116,7 @@ jobs:
       - name: Generate test coverage
         run: |
           mkdir -p test-results
-          # Run tests with coverage and enforce minimum threshold (e.g., 80%)
+          # Run tests with coverage and enforce the minimum threshold (COVERAGE_THRESHOLD, decision 0046)
           go test -covermode=atomic -coverpkg="$(go list ./... | grep -v graph/generated | grep -v graph/model | tr '\n' ',')" ./... -coverprofile=test-results/coverage.out | tee test-results/coverage.txt
 
           # Check if coverage meets threshold

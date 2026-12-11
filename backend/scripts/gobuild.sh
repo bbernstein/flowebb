@@ -8,9 +8,6 @@ ROOT_DIR="$(dirname "$0")/.."
 # Change to backend directory
 cd "$ROOT_DIR" || exit 1
 
-echo "Installing gqlgen globally..."
-go install github.com/99designs/gqlgen@latest
-
 echo "Generating GraphQL code..."
 # gqlgen is pinned as a tool in go.mod
 if [ ! -f gqlgen.yml ]; then
