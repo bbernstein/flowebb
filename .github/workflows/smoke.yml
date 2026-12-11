@@ -4,6 +4,7 @@ name: Smoke Test
 # Runs after every deploy (each deploy-*.yml calls it as its last job), once a
 # day, and on demand. On failure it opens a `smoke-test-failure` issue (or
 # comments on the open one) and posts to Slack when SLACK_WEBHOOK_URL is set.
+# A manual run with test_notification checked only sends a Slack test message.
 # See smoke/README.md and docs/decisions/0047-post-deploy-smoke-test.md.
 
 on:
@@ -12,6 +13,11 @@ on:
       SLACK_WEBHOOK_URL:
         required: false
   workflow_dispatch:
+    inputs:
+      test_notification:
+        description: 'Only send a Slack test message (checks SLACK_WEBHOOK_URL); skip the smoke test'
+        type: boolean
+        default: false
   schedule:
     # Daily at 13:17 UTC. Catches NOAA or third-party breakage between deploys.
     - cron: '17 13 * * *'
@@ -22,6 +28,8 @@ permissions:
 
 jobs:
   smoke:
+    # inputs is empty on schedule and workflow_call, so those always run the test.
+    if: ${{ !inputs.test_notification }}
     runs-on: ubuntu-latest
     timeout-minutes: 20
     defaults:
@@ -82,3 +90,30 @@ jobs:
           SMOKE_TRIGGER: ${{ github.event_name == 'schedule' && 'the daily scheduled run' || github.workflow }}
           SMOKE_ISSUE_ASSIGNEE: ${{ github.repository_owner }}
         run: npm run report-failure
+
+  slack-test:
+    if: ${{ inputs.test_notification }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    defaults:
+      run:
+        working-directory: smoke
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: 'npm'
+          cache-dependency-path: smoke/package-lock.json
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Send a Slack test message
+        env:
+          SLACK_WEBHOOK_URL: ${{ secrets.SLACK_WEBHOOK_URL }}
+        run: npm run notify-test

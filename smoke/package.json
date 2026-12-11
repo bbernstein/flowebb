@@ -7,7 +7,8 @@
     "lint": "tsc --noEmit",
     "test": "playwright test --project=unit",
     "smoke": "playwright test --project=smoke",
-    "report-failure": "node scripts/report-failure.ts"
+    "report-failure": "node scripts/report-failure.ts",
+    "notify-test": "node scripts/notify-test.ts"
   },
   "engines": {
     "node": ">=22.18"

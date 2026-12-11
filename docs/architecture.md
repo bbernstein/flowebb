@@ -68,7 +68,8 @@ in the field update on their own schedules. See the root `CLAUDE.md`.
   page (`smoke/`). A failure turns that deploy run red, opens a
   `smoke-test-failure` issue (or comments on the open one), and posts to Slack
   when the `SLACK_WEBHOOK_URL` secret is set. `smoke.yml` also runs daily at
-  13:17 UTC and on manual dispatch. A failure does not roll back the deploy
+  13:17 UTC and on manual dispatch. A manual run with `test_notification`
+  checked skips the test and only sends a Slack test message. A failure does not roll back the deploy
   (decision 0047).
 - `verify.yml` runs path-filtered lint and test jobs per platform (plus
   `smoke-check`, which type-checks and unit-tests `smoke/` without touching
