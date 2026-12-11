@@ -37,6 +37,7 @@ file is tracked. `gitleaks` runs in CI on every PR. Neither replaces judgment.
 | API, GraphQL schema, tide/station data, NOAA client, caching, Lambda code | `backend/` | Go 1.25, gqlgen, AWS Lambda (arm64), DynamoDB, S3 | `backend/CLAUDE.md` |
 | AWS resources, DNS, CloudFront, IAM, Lambda config, CI deploy roles | `infra/` | Terraform 1.5 | `infra/CLAUDE.md` |
 | ESP32 device, LED behavior, Wi-Fi, on-device tide logic | `firmware/` | ESP32-S3, PlatformIO/Arduino, NeoPixel | `firmware/CLAUDE.md` |
+| Post-deploy smoke test against production | `smoke/` | Playwright (`@playwright/test`), TypeScript | `smoke/README.md` |
 | CI workflows, repo rules, docs | `.github/`, `scripts/`, `docs/` | GitHub Actions, bash | this file |
 | Future: iPhone, Apple Watch | `apps/ios/`, `apps/watchos/` (not created yet) | Swift | see `docs/adding-a-platform.md` |
 
@@ -110,6 +111,7 @@ Run each from its platform directory. Full details are in each platform's
 | `www/` | `npm ci` | `npm run lint` | `npm test` | none (static files in `www/site/`) |
 | `infra/terraform/` | `tflint --init` | `terraform fmt -check -recursive`, `tflint --recursive` | `terraform plan` from `environments/prod/` (read-only) | apply only via `deploy-infra.yml` |
 | `firmware/` | `cp src/config/wifi_credentials.h.template src/config/wifi_credentials.h` | none yet | `pio test -e native` (host tests) | `pio run`, `pio run -t upload`, `pio device monitor` |
+| `smoke/` | `npm ci`, `npx playwright install chromium` | `npm run lint` | `npm test` (offline unit tests) | `npm run smoke` (hits production) |
 | repo root | | | `bash scripts/check-repo-rules.test.sh` | `bash scripts/check-repo-rules.sh` |
 
 CI is `.github/workflows/verify.yml`. It runs path-filtered jobs per
@@ -119,6 +121,13 @@ on push to `main`, each filtered to its own platform directory (and its own
 workflow file), and can also be dispatched manually from `main`. Merging a PR
 therefore deploys the platforms it touched. Never dispatch one without the
 owner's go-ahead.
+
+Each deploy workflow ends with a `smoke` job that calls `smoke.yml`, a
+Playwright smoke test against the live sites. `smoke.yml` also runs daily and
+can be dispatched by hand (it only reads public URLs). On failure it opens a
+`smoke-test-failure` issue (or comments on the open one) and posts to Slack
+when the `SLACK_WEBHOOK_URL` secret is set. Treat an open `smoke-test-failure`
+issue as production being broken: fix it before other work. See decision 0047.
 
 Infra PRs: a PR that intentionally changes infrastructure makes `infra-plan`
 fail (the plan has changes), so `ci-gate` fails. That is by design. The owner

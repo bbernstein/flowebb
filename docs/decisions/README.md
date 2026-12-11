@@ -82,6 +82,7 @@ Each record is listed once, under the platform it mainly constrains. Its
 - [0001: Static site on S3 and CloudFront, API on API Gateway and Lambda](0001-static-site-and-api-on-separate-domains.md). Accepted.
 - [0030: Split the original monorepo into backend, web and infra repos](0030-split-monorepo-2025.md). Superseded by [0033](0033-monorepo-reunified-2026.md).
 - [0033: Return to a single monorepo now that Claude Code reads files on demand](0033-monorepo-reunified-2026.md). Accepted.
+- [0047: Smoke-test production after every deploy and daily, and file an issue on failure](0047-post-deploy-smoke-test.md). Accepted.
 
 <!-- Add one bullet per record under its main platform: link text "NNNN: Title", target the record file, then its status. -->
 

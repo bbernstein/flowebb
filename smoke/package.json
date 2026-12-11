@@ -1,0 +1,20 @@
+{
+  "name": "flowebb-smoke",
+  "private": true,
+  "type": "module",
+  "description": "Post-deploy smoke test against the live FlowEbb sites",
+  "scripts": {
+    "lint": "tsc --noEmit",
+    "test": "playwright test --project=unit",
+    "smoke": "playwright test --project=smoke",
+    "report-failure": "node scripts/report-failure.ts"
+  },
+  "engines": {
+    "node": ">=22.18"
+  },
+  "devDependencies": {
+    "@playwright/test": "1.63.0",
+    "@types/node": "^22.0.0",
+    "typescript": "^5.9.0"
+  }
+}

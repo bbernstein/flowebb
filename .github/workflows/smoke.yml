@@ -1,0 +1,84 @@
+name: Smoke Test
+
+# Browser smoke test against the live production sites (api, app, www).
+# Runs after every deploy (each deploy-*.yml calls it as its last job), once a
+# day, and on demand. On failure it opens a `smoke-test-failure` issue (or
+# comments on the open one) and posts to Slack when SLACK_WEBHOOK_URL is set.
+# See smoke/README.md and docs/decisions/0047-post-deploy-smoke-test.md.
+
+on:
+  workflow_call:
+    secrets:
+      SLACK_WEBHOOK_URL:
+        required: false
+  workflow_dispatch:
+  schedule:
+    # Daily at 13:17 UTC. Catches NOAA or third-party breakage between deploys.
+    - cron: '17 13 * * *'
+
+permissions:
+  contents: read
+  issues: write
+
+jobs:
+  smoke:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: smoke
+    env:
+      OUT_DIR: smoke-output
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: 'npm'
+          cache-dependency-path: smoke/package-lock.json
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Get Playwright version
+        id: pw
+        run: echo "version=$(node -p "require('@playwright/test/package.json').version")" >> "$GITHUB_OUTPUT"
+
+      - name: Cache Playwright browsers
+        id: pw-cache
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-${{ runner.os }}-${{ steps.pw.outputs.version }}-chromium
+
+      - name: Install Chromium
+        if: steps.pw-cache.outputs.cache-hit != 'true'
+        run: npx playwright install --with-deps chromium
+
+      - name: Install Chromium system dependencies
+        if: steps.pw-cache.outputs.cache-hit == 'true'
+        run: npx playwright install-deps chromium
+
+      - name: Run smoke test against production
+        run: npm run smoke
+
+      - name: Upload screenshots, traces and report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: smoke-output
+          path: smoke/smoke-output/
+          retention-days: 14
+          if-no-files-found: ignore
+
+      - name: Open an issue and notify Slack
+        if: failure()
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          SLACK_WEBHOOK_URL: ${{ secrets.SLACK_WEBHOOK_URL }}
+          # In a called workflow, github.workflow is the caller (e.g. "Deploy Backend").
+          SMOKE_TRIGGER: ${{ github.event_name == 'schedule' && 'the daily scheduled run' || github.workflow }}
+          SMOKE_ISSUE_ASSIGNEE: ${{ github.repository_owner }}
+        run: npm run report-failure

@@ -23,6 +23,7 @@ jobs:
       www: ${{ steps.filter.outputs.www }}
       infra: ${{ steps.filter.outputs.infra }}
       firmware: ${{ steps.filter.outputs.firmware }}
+      smoke: ${{ steps.filter.outputs.smoke }}
       workflows: ${{ steps.filter.outputs.workflows }}
     steps:
       - uses: actions/checkout@v4
@@ -41,6 +42,8 @@ jobs:
               - 'infra/**'
             firmware:
               - 'firmware/**'
+            smoke:
+              - 'smoke/**'
             workflows:
               - '.github/workflows/**'
               - '.github/scripts/**'
@@ -253,6 +256,37 @@ jobs:
       - name: Run native unit tests
         run: pio test -e native
 
+  # The smoke test itself only runs against production after deploys
+  # (smoke.yml). PRs only type-check it and run its offline unit tests.
+  smoke-check:
+    needs: changes
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      needs.changes.outputs.smoke == 'true' ||
+      needs.changes.outputs.workflows == 'true'
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: smoke
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: 'npm'
+          cache-dependency-path: smoke/package-lock.json
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Type-check
+        run: npm run lint
+
+      - name: Unit tests (offline)
+        run: npm test
+
   infra-lint:
     needs: changes
     if: >-
@@ -400,6 +434,7 @@ jobs:
       - web-build
       - www-test
       - firmware-test
+      - smoke-check
       - infra-lint
       - infra-plan
       - secrets-scan
