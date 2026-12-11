@@ -20,10 +20,11 @@ rising or falling with a single LED.
 | [`www/`](www/README.md) | Static landing page on its own S3 + CloudFront (`www.flowebb.com`) | Hand-written HTML/CSS, html-validate |
 | [`infra/`](infra/README.md) | All AWS resources | Terraform |
 | [`firmware/`](firmware/README.md) | Tide LED device | ESP32-S3, PlatformIO, NeoPixel |
+| [`smoke/`](smoke/README.md) | Smoke test of the live sites, run after every deploy and daily | Playwright, TypeScript |
 | `docs/` | Architecture, decisions, how to add a platform | |
 | `scripts/` | Repo rules check (`check-repo-rules.sh`) and its test | bash |
 | `.claude/agents/` | One Claude Code agent per platform | |
-| `.github/workflows/` | CI (`verify.yml`), Claude PR review, and deploys (on push to `main`, or manual dispatch) | GitHub Actions |
+| `.github/workflows/` | CI (`verify.yml`), Claude PR review, deploys (on push to `main`, or manual dispatch), and the production smoke test (`smoke.yml`) | GitHub Actions |
 
 iOS and watchOS apps will live under `apps/` (see [`docs/adding-a-platform.md`](docs/adding-a-platform.md)).
 
@@ -43,7 +44,8 @@ Then follow the README of the platform you are working on:
 - **Firmware:** `cd firmware`, create `wifi_credentials.h` from the template, then `pio test -e native` and `pio run -t upload`. See [`firmware/README.md`](firmware/README.md).
 
 Merging a PR to `main` deploys every platform it touched (except firmware,
-which is flashed by hand). See [`docs/architecture.md`](docs/architecture.md).
+which is flashed by hand), then smoke-tests production. See
+[`docs/architecture.md`](docs/architecture.md) and [`smoke/README.md`](smoke/README.md).
 
 Open `flowebb.code-workspace` in VS Code for one folder per platform.
 

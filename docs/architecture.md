@@ -9,7 +9,8 @@
 | Landing page | `www/` | Static HTML in S3, own CloudFront distribution, `www.flowebb.com` (apex redirects) |
 | Tide LED device | `firmware/` | ESP32-S3 with one NeoPixel LED |
 | Infrastructure | `infra/` | Terraform, with remote state in S3 (`flowebb-terraform-state-bucket`) and lock table `terraform-state-lock` |
-| CI/CD | `.github/workflows/` | GitHub Actions (`verify.yml` and `claude-code-review.yml` on PRs; `deploy-*.yml` on push to `main` or manual dispatch) |
+| CI/CD | `.github/workflows/` | GitHub Actions (`verify.yml` and `claude-code-review.yml` on PRs; `deploy-*.yml` on push to `main` or manual dispatch; `smoke.yml` after each deploy, daily, or by hand) |
+| Smoke test | `smoke/` | Playwright in GitHub Actions, against the live `api`, `app` and `www` sites |
 | Future clients | `apps/ios/`, `apps/watchos/` | not created yet (see `adding-a-platform.md`) |
 
 ## Data flow
@@ -62,7 +63,16 @@ in the field update on their own schedules. See the root `CLAUDE.md`.
   - `deploy-backend.yml` builds `cmd/graphql` and updates Lambda `flowebb-graphql-prod`.
   - `deploy-web.yml` runs `web/scripts/deploy-frontend.sh prod` (S3 sync + CloudFront invalidation).
   - `deploy-www.yml` runs `www/scripts/deploy.sh` (S3 sync + CloudFront invalidation for the landing page).
-- `verify.yml` runs path-filtered lint and test jobs per platform and gates
+- Each deploy workflow then runs a final `smoke` job, which calls the reusable
+  `smoke.yml`: a Playwright smoke test of the live API, web app and landing
+  page (`smoke/`). A failure turns that deploy run red, opens a
+  `smoke-test-failure` issue (or comments on the open one), and posts to Slack
+  when the `SLACK_WEBHOOK_URL` secret is set. `smoke.yml` also runs daily at
+  13:17 UTC and on manual dispatch. A failure does not roll back the deploy
+  (decision 0047).
+- `verify.yml` runs path-filtered lint and test jobs per platform (plus
+  `smoke-check`, which type-checks and unit-tests `smoke/` without touching
+  production) and gates
   them with the required `ci-gate` job. `claude-code-review.yml` posts a
   Claude review on every PR push; its `claude-review` job is also required.
 - Deploy order for a cross-platform change: infra → backend → web/www/apps → firmware.

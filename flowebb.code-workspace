@@ -5,7 +5,8 @@
     { "name": "web", "path": "web" },
     { "name": "www", "path": "www" },
     { "name": "infra", "path": "infra" },
-    { "name": "firmware", "path": "firmware" }
+    { "name": "firmware", "path": "firmware" },
+    { "name": "smoke", "path": "smoke" }
   ],
   "settings": {}
 }
