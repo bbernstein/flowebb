@@ -543,6 +543,7 @@ func TestCacheIntegration(t *testing.T) {
 		HttpClient:      httpClient,
 		StationFinder:   stationFinder,
 		PredictionCache: cache,
+		Now:             func() time.Time { return now },
 	}
 
 	// Add to the WaitGroup before starting the operation
