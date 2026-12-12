@@ -35,6 +35,7 @@ Each record is listed once, under the platform it mainly constrains. Its
 - [0038: Backend fetches NOAA in GMT and uses a lat/lon-derived IANA zone](0038-backend-noaa-gmt-and-iana-station-zone.md). Accepted.
 - [0041: The GraphQL server uses gqlgen's built-in parsed-query LRU, not a custom cache](0041-gqlgen-builtin-query-cache.md). Accepted.
 - [0046: Backend coverage threshold is 90%, in CI and locally](0046-backend-coverage-90.md). Accepted.
+- [0048: waterLevel and tideType describe now, whatever window is requested](0048-current-tide-independent-of-window.md). Accepted.
 
 ### Web
 
