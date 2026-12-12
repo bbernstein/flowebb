@@ -29,7 +29,9 @@ values, because NOAA data changes.
 
 Known noise it ignores: Leaflet cancels in-flight OpenStreetMap tile requests
 when the map zooms (`net::ERR_ABORTED`), and Chromium drops the body of a
-GraphQL response that was in flight during a page reload. The fixed build-info
+GraphQL response that was in flight during a page reload. Reading such a body
+can also hang, so each body read gives up after 5 seconds and counts as
+unreadable (issue #51). The fixed build-info
 footer overlapping the chart in full-page phone screenshots is expected.
 
 ## Run it locally
