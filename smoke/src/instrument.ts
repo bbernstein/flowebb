@@ -18,8 +18,33 @@ export interface PageLog {
   settle(): Promise<void>;
 }
 
+/** How long to wait for a GraphQL response body before treating it as unreadable. */
+export const BODY_READ_TIMEOUT_MS = 5_000;
+
+const BODY_READ_TIMEOUT_MESSAGE = 'response body read timed out';
+
+/**
+ * Resolves with `read()`, or rejects once `ms` pass. A response cut off by a
+ * reload can leave `response.json()` pending forever, which would hang
+ * `settle()` and every poll that calls it (issue #51).
+ */
+export async function readWithTimeout<T>(read: () => Promise<T>, ms: number): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const timeout = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => reject(new Error(`${BODY_READ_TIMEOUT_MESSAGE} after ${ms}ms`)), ms);
+  });
+  try {
+    return await Promise.race([read(), timeout]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+/** The parts of a Playwright page that `instrument` listens to. */
+export type InstrumentablePage = Pick<Page, 'on'>;
+
 /** Records console errors, failed requests, 4xx/5xx and GraphQL calls on a page. */
-export function instrument(page: Page, apiUrl: string): PageLog {
+export function instrument(page: InstrumentablePage, apiUrl: string, bodyReadTimeoutMs = BODY_READ_TIMEOUT_MS): PageLog {
   const pending: Promise<void>[] = [];
   const log: PageLog = {
     consoleErrors: [],
@@ -49,7 +74,7 @@ export function instrument(page: Page, apiUrl: string): PageLog {
             const req = r.request().postDataJSON();
             op = req?.operationName;
             variables = req?.variables ?? {};
-            log.gql.push({ op, variables, status: r.status(), body: (await r.json()) as GraphQLResponse });
+            log.gql.push({ op, variables, status: r.status(), body: (await readWithTimeout(() => r.json(), bodyReadTimeoutMs)) as GraphQLResponse });
           } catch (e) {
             log.gql.push({ op, variables, status: r.status(), parseError: String(e) });
           }
@@ -62,8 +87,9 @@ export function instrument(page: Page, apiUrl: string): PageLog {
 
 /**
  * Chromium drops a response body once its page navigates (here: reloads), so
- * Playwright cannot read it. That is a limit of the test, not an API error.
+ * Playwright cannot read it, or the read never settles and times out. That is
+ * a limit of the test, not an API error.
  */
 export function isUnreadableBody(parseError: string | undefined): boolean {
-  return !!parseError && /navigated away|No resource with given identifier/.test(parseError);
+  return !!parseError && /navigated away|No resource with given identifier|response body read timed out/.test(parseError);
 }
