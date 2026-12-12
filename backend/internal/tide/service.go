@@ -192,28 +192,20 @@ func (s *Service) GetCurrentTideForStation(ctx context.Context, stationID string
 		}
 		level := interpolateExtremes(allExtremes, nowLocal)
 		currentLevel = &level
+		// The generated samples cover only the requested window, so take the
+		// direction from the extremes, which span every loaded day.
+		currentType = tideTypeFromExtremes(allExtremes, nowLocal)
 	} else {
 		log.Debug().Msg("Using predictions for prediction")
 		level := interpolatePredictions(allPredictions, nowLocal)
 		currentLevel = &level
+		// Use every loaded prediction, not the requested window, so the
+		// direction is known even when "now" is outside the window (#45).
+		currentType = tideTypeFromPredictions(allPredictions, nowLocal, level)
 	}
 
 	filteredPredictions := filterTimestamps(allPredictions, startTimestamp, endTimestamp)
 	filteredExtremes := filterExtremes(allExtremes, startTimestamp, endTimestamp)
-
-	// Determine tide type
-	if len(filteredPredictions) >= 2 {
-		idx := findNearestIndex(filteredPredictions, nowLocal)
-		if idx > 0 && idx < len(filteredPredictions) {
-			if *currentLevel > filteredPredictions[idx-1].Height {
-				rising := models.TideTypeRising
-				currentType = &rising
-			} else {
-				falling := models.TideFalling
-				currentType = &falling
-			}
-		}
-	}
 
 	// Format current time in local timezone for response
 	nowStr := now.Format("2006-01-02T15:04:05")
@@ -549,6 +541,41 @@ func (s *Service) getPredictionsForDateRange(ctx context.Context, station *model
 	})
 
 	return allRecords, nil
+}
+
+// tideTypeFromPredictions returns RISING or FALLING by comparing level (the
+// interpolated height at timestamp) with the sample before timestamp. It
+// returns nil when the predictions do not bracket timestamp.
+func tideTypeFromPredictions(predictions []models.TidePrediction, timestamp int64, level float64) *models.TideType {
+	idx := findNearestIndex(predictions, timestamp)
+	if idx <= 0 || idx >= len(predictions) {
+		return nil
+	}
+	t := models.TideFalling
+	if level > predictions[idx-1].Height {
+		t = models.TideTypeRising
+	}
+	return &t
+}
+
+// tideTypeFromExtremes returns RISING when the next extreme after timestamp
+// is a high and FALLING when it is a low. It returns nil when the extremes do
+// not bracket timestamp.
+func tideTypeFromExtremes(extremes []models.TideExtreme, timestamp int64) *models.TideType {
+	idx := findNearestExtremeIndex(extremes, timestamp)
+	if idx <= 0 || idx >= len(extremes) {
+		return nil
+	}
+	var t models.TideType
+	switch extremes[idx].Type {
+	case models.TideTypeHigh:
+		t = models.TideTypeRising
+	case models.TideTypeLow:
+		t = models.TideFalling
+	default:
+		return nil
+	}
+	return &t
 }
 
 func findNearestIndex(predictions []models.TidePrediction, timestamp int64) int {

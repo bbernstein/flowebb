@@ -48,6 +48,10 @@ Two queries:
   current level, `tideType` (`RISING`, `FALLING`, `HIGH`, or `LOW`),
   `predictions`, and high/low `extremes` for the range. `startDateTime` and
   `endDateTime` are station-local times in `YYYY-MM-DDTHH:MM:SS` form (no zone suffix).
+  The current level and `tideType` are for now, not for the range: they are
+  computed from every loaded day (the range's days plus the day after), so a
+  range that does not contain now still gets them when now is within one day
+  of its end. Otherwise `tideType` is null.
 
 Example:
 
