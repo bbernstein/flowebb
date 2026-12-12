@@ -27,6 +27,12 @@ public URLs: it needs no AWS credentials and no secrets.
 It asserts shape and non-emptiness only, never particular stations or tide
 values, because NOAA data changes.
 
+The web app sends `GetTides` both for the station's current day (the info
+panel) and for chart chunks of up to 7 days, which may not contain now. The
+browser checks require `tideType` only on a response whose requested window
+contains its `localTime` (now at the station). The info panel's RISING or
+FALLING text is still checked on the page (issue #51).
+
 Known noise it ignores: Leaflet cancels in-flight OpenStreetMap tile requests
 when the map zooms (`net::ERR_ABORTED`), and Chromium drops the body of a
 GraphQL response that was in flight during a page reload. Reading such a body

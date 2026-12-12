@@ -54,7 +54,7 @@ test.describe('Web app', () => {
       const st = log.gql.find((g) => g.op === 'GetStations');
       expect(st, 'GetStations was sent').toBeTruthy();
       expect(stationsProblems(st!.body ?? {})).toEqual([]);
-      expect(webTidesProblems(tidesCalls(log)[0].body ?? {})).toEqual([]);
+      expect(webTidesProblems(tidesCalls(log)[0].body ?? {}, tidesCalls(log)[0].variables)).toEqual([]);
 
       await expect(page.locator('body')).toContainText(/rising|falling/i);
       await expect.poll(() => page.locator('.leaflet-tile-loaded').count(), { timeout: LOAD_TIMEOUT }).toBeGreaterThan(0);
@@ -80,7 +80,7 @@ test.describe('Web app', () => {
         }
         const last = tidesCalls(log).at(-1)!;
         switched = stationOf(last.body) !== firstStation;
-        if (switched) expect(webTidesProblems(last.body ?? {})).toEqual([]);
+        if (switched) expect(webTidesProblems(last.body ?? {}, last.variables)).toEqual([]);
       }
       expect(switched, 'some marker loads a different station').toBe(true);
       await testInfo.attach('desktop-station2', { body: await page.screenshot({ fullPage: true }), contentType: 'image/png' });
@@ -123,7 +123,7 @@ test.describe('Web app', () => {
     expect(resp?.status()).toBe(200);
     await waitForTides(log, 1);
     await waitForChart(page);
-    expect(webTidesProblems(tidesCalls(log)[0].body ?? {})).toEqual([]);
+    expect(webTidesProblems(tidesCalls(log)[0].body ?? {}, tidesCalls(log)[0].variables)).toEqual([]);
 
     const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
     expect(overflow, 'horizontal overflow in px').toBeLessThanOrEqual(1);
