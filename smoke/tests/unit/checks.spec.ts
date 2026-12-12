@@ -6,6 +6,7 @@ import {
   isIgnorableRequestFailure,
   stationsProblems,
   webTidesProblems,
+  windowContainsNow,
 } from '../../src/checks.ts';
 import { parseStationId } from '../../src/config.ts';
 import { isUnreadableBody } from '../../src/instrument.ts';
@@ -97,4 +98,32 @@ test('isUnreadableBody matches only the navigated-away protocol error', () => {
   expect(
     isUnreadableBody('Error: response.json: Protocol error (Network.getResponseBody): No resource with given identifier found'),
   ).toBe(true);
+});
+
+test('windowContainsNow compares station-local strings and is true without a full window', () => {
+  const t = { localTime: '2026-12-11T09:00:00' };
+  expect(windowContainsNow(t, { startDateTime: '2026-12-11T00:00:00', endDateTime: '2026-12-12T00:00:00' })).toBe(true);
+  expect(windowContainsNow(t, { startDateTime: '2026-12-11T09:00:00', endDateTime: '2026-12-11T09:00:00' })).toBe(true);
+  expect(windowContainsNow(t, { startDateTime: '2026-12-12T00:00:00', endDateTime: '2026-12-19T00:00:00' })).toBe(false);
+  expect(windowContainsNow(t, { startDateTime: '2026-12-04T00:00:00', endDateTime: '2026-12-11T00:00:00' })).toBe(false);
+  expect(windowContainsNow(t, undefined)).toBe(true);
+  expect(windowContainsNow(t, { startDateTime: '2026-12-12T00:00:00' })).toBe(true);
+  expect(windowContainsNow({}, { startDateTime: '2026-12-12T00:00:00', endDateTime: '2026-12-19T00:00:00' })).toBe(true);
+});
+
+// Issue #51: a chart chunk that does not contain now may have no tideType.
+test('webTidesProblems requires tideType only when the request window contains now', () => {
+  const noType = { data: { tides: { ...tide, tideType: null } } };
+  const today = { startDateTime: '2026-12-11T00:00:00', endDateTime: '2026-12-12T00:00:00' };
+  const nextWeek = { startDateTime: '2026-12-12T00:00:00', endDateTime: '2026-12-19T00:00:00' };
+  const want = ['tideType is null, want RISING or FALLING'];
+  expect(webTidesProblems(noType)).toEqual(want);
+  expect(webTidesProblems(noType, today)).toEqual(want);
+  expect(webTidesProblems(noType, nextWeek)).toEqual([]);
+  expect(webTidesProblems({ data: { tides: { ...tide, tideType: 'SLACK' } } }, today)).toEqual([
+    'tideType is SLACK, want RISING or FALLING',
+  ]);
+  expect(webTidesProblems({ data: { tides: { ...tide, tideType: null, waterLevel: null } } }, nextWeek)).toEqual([
+    'waterLevel is not a number',
+  ]);
 });

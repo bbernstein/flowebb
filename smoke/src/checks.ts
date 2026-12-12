@@ -42,11 +42,11 @@ function extremeProblems(extremes: unknown, fields: string[]): string[] {
   return problems;
 }
 
-function commonTideProblems(t: Record<string, unknown>): string[] {
+function commonTideProblems(t: Record<string, unknown>, checkTideType = true): string[] {
   const problems: string[] = [];
   if (!isStr(t.localTime)) problems.push('localTime is missing');
   if (!isNum(t.waterLevel)) problems.push('waterLevel is not a number');
-  if (!TIDE_TYPES.includes(String(t.tideType))) problems.push(`tideType is ${String(t.tideType)}, want RISING or FALLING`);
+  if (checkTideType && !TIDE_TYPES.includes(String(t.tideType))) problems.push(`tideType is ${String(t.tideType)}, want RISING or FALLING`);
   if (!Number.isInteger(t.timeZoneOffsetSeconds)) problems.push('timeZoneOffsetSeconds is not an integer');
   return problems;
 }
@@ -59,12 +59,34 @@ export function firmwareTidesProblems(body: GraphQLResponse): string[] {
   return [...commonTideProblems(t), ...extremeProblems(t.extremes, ['type', 'timestamp', 'height'])];
 }
 
-/** Checks the response to the web app's GetTides query (web/src/context/TideContext.tsx). */
-export function webTidesProblems(body: GraphQLResponse): string[] {
+/** The station-local window a GetTides request asked for. */
+export interface TidesWindow {
+  startDateTime?: unknown;
+  endDateTime?: unknown;
+}
+
+/**
+ * Whether the response's localTime ("now" at the station) lies inside the
+ * requested window. Both are station-local `YYYY-MM-DDTHH:MM:SS` strings, so
+ * they compare as text. Without a complete window this returns true.
+ */
+export function windowContainsNow(t: Record<string, unknown>, window?: TidesWindow): boolean {
+  if (!window || !isStr(window.startDateTime) || !isStr(window.endDateTime) || !isStr(t.localTime)) return true;
+  return window.startDateTime <= t.localTime && t.localTime <= window.endDateTime;
+}
+
+/**
+ * Checks the response to the web app's GetTides query (web/src/context/TideContext.tsx).
+ * The web app sends GetTides both for the station's current day (the info
+ * panel, which shows tideType) and for chart chunks of up to 7 days that may
+ * not contain now. Pass the request's window and tideType is only required
+ * when the window contains now (issue #51).
+ */
+export function webTidesProblems(body: GraphQLResponse, window?: TidesWindow): string[] {
   const env = envelopeProblems(body, 'tides');
   if (env.length) return env;
   const t = obj(body.data!.tides);
-  const problems = [...commonTideProblems(t)];
+  const problems = [...commonTideProblems(t, windowContainsNow(t, window))];
   if (!isStr(t.nearestStation)) problems.push('nearestStation is missing');
   if (!Array.isArray(t.predictions) || t.predictions.length === 0) {
     problems.push('predictions is empty');
