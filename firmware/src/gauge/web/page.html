@@ -1,1 +1,362 @@
-<!doctype html><title>FlowEbb setup</title>
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>FlowEbb tide gauge</title>
+<style>
+  :root {
+    color-scheme: light dark;
+    --bg: #f5f7fa; --card: #ffffff; --text: #14202b; --muted: #55636f;
+    --line: #c3ccd5; --accent: #0b6aa8; --on-accent: #ffffff; --bad: #b3261e;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #111418; --card: #1b2026; --text: #e8edf2; --muted: #9aa7b3;
+      --line: #3a444e; --accent: #5aaee6; --on-accent: #0a1218; --bad: #ff8a80;
+    }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; padding: 16px; background: var(--bg); color: var(--text);
+         font: 17px/1.4 system-ui, -apple-system, sans-serif; }
+  main { max-width: 480px; margin: 0 auto; }
+  h1 { font-size: 1.4rem; margin: 0 0 16px; }
+  section, fieldset { background: var(--card); border: 1px solid var(--line); border-radius: 10px;
+                      padding: 14px; margin: 0 0 14px; min-width: 0; }
+  legend, .label { font-weight: 600; padding: 0 4px; }
+  .label { display: block; padding: 0; margin-bottom: 4px; }
+  input[type=search], select { width: 100%; font-size: 16px; padding: 10px; color: var(--text);
+                               background: var(--bg); border: 1px solid var(--line); border-radius: 8px; }
+  button { font: inherit; font-size: 16px; padding: 10px 14px; border-radius: 8px; cursor: pointer;
+           border: 1px solid var(--line); background: var(--card); color: var(--text); }
+  button.primary { background: var(--accent); color: var(--on-accent); border-color: var(--accent);
+                   width: 100%; font-weight: 600; }
+  button:disabled { opacity: 0.5; cursor: default; }
+  button:focus-visible, input:focus-visible, select:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
+  .current { font-size: 1.1rem; margin: 0 0 10px; overflow-wrap: anywhere; }
+  .muted { color: var(--muted); }
+  .error { color: var(--bad); }
+  .note { margin: 6px 0 0; min-height: 1.4em; }
+  ul.results { list-style: none; margin: 6px 0 0; padding: 0; }
+  ul.results button { display: block; width: 100%; text-align: left; border-radius: 0; margin-top: -1px;
+                      overflow-wrap: anywhere; }
+  .check { display: flex; align-items: center; gap: 10px; padding: 6px 0; }
+  .check input { width: 22px; height: 22px; margin: 0; }
+  .linkish { background: none; border: 0; color: var(--accent); text-decoration: underline; padding: 8px 0; }
+  [hidden] { display: none !important; }
+</style>
+</head>
+<body>
+<main>
+  <h1>FlowEbb tide gauge</h1>
+
+  <section aria-labelledby="stationHead">
+    <span class="label" id="stationHead">Station</span>
+    <p class="current" id="current">Not chosen yet</p>
+    <label class="label" for="search">Search by name, state or ID</label>
+    <input type="search" id="search" autocomplete="off" autocapitalize="off" spellcheck="false" disabled>
+    <p class="note muted" id="stationMsg" role="status" aria-live="polite">Loading settings…</p>
+    <button type="button" id="retry" hidden>Try again</button>
+    <ul class="results" id="results"></ul>
+  </section>
+
+  <fieldset id="screens">
+    <legend>Screens</legend>
+  </fieldset>
+
+  <section id="intervalBox" hidden>
+    <label class="label" for="interval">Change every</label>
+    <select id="interval">
+      <option value="10">10 seconds</option>
+      <option value="30">30 seconds</option>
+      <option value="60">1 minute</option>
+      <option value="300">5 minutes</option>
+    </select>
+  </section>
+
+  <button type="button" class="primary" id="save" disabled aria-describedby="why saveMsg">Save</button>
+  <p class="note muted" id="why"></p>
+  <p class="note" id="saveMsg" role="status" aria-live="polite"></p>
+
+  <p><button type="button" class="linkish" id="wifi">Set up Wi-Fi again</button></p>
+  <p class="note" id="wifiMsg" role="status" aria-live="polite"></p>
+</main>
+
+<script type="module">
+import { matchStations, stationLabel } from '/search.mjs';
+
+// The device answers one request at a time, and while it fetches tides it can
+// stay silent for about 40 seconds. So requests run one after another, each
+// with a long timeout.
+const REQUEST_MS = 60000;
+const POLL_EVERY_MS = 2000;
+const POLL_FOR_MS = 30000;
+
+const $ = (id) => document.getElementById(id);
+const el = {
+  current: $('current'), search: $('search'), stationMsg: $('stationMsg'), retry: $('retry'),
+  results: $('results'), screens: $('screens'), intervalBox: $('intervalBox'), interval: $('interval'),
+  save: $('save'), why: $('why'), saveMsg: $('saveMsg'), wifi: $('wifi'), wifiMsg: $('wifiMsg'),
+};
+
+let queue = Promise.resolve();
+function inTurn(task) {
+  const run = queue.then(task, task);
+  queue = run.catch(() => {});
+  return run;
+}
+
+// Resolves to { status, json }. Rejects with an Error whose message is plain
+// text for the owner. A cut-off or unreadable answer counts as a failure.
+function request(method, path, body) {
+  return inTurn(async () => {
+    const abort = new AbortController();
+    const timer = setTimeout(() => abort.abort(), REQUEST_MS);
+    try {
+      const init = { method, signal: abort.signal, headers: {} };
+      if (method === 'POST') {
+        init.headers['X-FlowEbb'] = '1';
+        init.headers['Content-Type'] = 'application/json';
+        init.body = body === undefined ? '{}' : JSON.stringify(body);
+      }
+      let text;
+      let status;
+      try {
+        const res = await fetch(path, init);
+        status = res.status;
+        text = await res.text();
+      } catch (e) {
+        throw new Error("Can't reach the device. Check that it is on and on the same Wi-Fi.");
+      }
+      let json;
+      try {
+        json = JSON.parse(text);
+      } catch (e) {
+        throw new Error("The device's answer couldn't be read.");
+      }
+      return { status, json };
+    } finally {
+      clearTimeout(timer);
+    }
+  });
+}
+
+function refusal(reply) {
+  const j = reply.json;
+  return j && typeof j.error === 'string' && j.error ? j.error : `The device refused this (code ${reply.status}).`;
+}
+
+const state = {
+  settings: null,   // from the device, once loaded
+  stations: null,   // list, once loaded
+  chosen: null,     // station to save
+  available: [],    // [{ id, name }] from the device
+  pollId: 0,
+};
+
+function setMsg(node, text, bad) {
+  node.textContent = text;
+  node.classList.toggle('error', !!bad);
+  node.classList.toggle('muted', !bad && node === el.stationMsg);
+}
+
+function showCurrent() {
+  el.current.textContent = state.chosen ? stationLabel(state.chosen) : 'Not chosen yet';
+}
+
+function ticked() {
+  return Array.from(el.screens.querySelectorAll('input:checked'), (box) => box.value);
+}
+
+function refreshForm() {
+  const n = ticked().length;
+  el.intervalBox.hidden = n < 2;
+  let why = '';
+  if (!state.chosen) why = 'Choose a station to save.';
+  else if (n === 0) why = 'Tick at least one screen to save.';
+  el.why.textContent = why;
+  el.save.disabled = !!why || !state.settings || state.saving === true;
+}
+
+function buildScreens(settings) {
+  state.available = settings.availableScreens.filter((s) => s && typeof s.id === 'string');
+  const chosen = new Set(Array.isArray(settings.screens) ? settings.screens : []);
+  el.screens.querySelectorAll('.check').forEach((n) => n.remove());
+  for (const s of state.available) {
+    const label = document.createElement('label');
+    label.className = 'check';
+    const box = document.createElement('input');
+    box.type = 'checkbox';
+    box.value = s.id;
+    box.checked = chosen.has(s.id);
+    box.addEventListener('change', refreshForm);
+    const name = document.createElement('span');
+    name.textContent = s.name || s.id;
+    label.append(box, name);
+    el.screens.append(label);
+  }
+}
+
+async function loadSettings() {
+  setMsg(el.stationMsg, 'Loading settings…');
+  el.retry.hidden = true;
+  try {
+    const reply = await request('GET', '/api/settings');
+    const s = reply.json;
+    if (reply.status !== 200 || !s || !Array.isArray(s.availableScreens) || s.availableScreens.length === 0) {
+      throw new Error("Couldn't load the settings from the device.");
+    }
+    state.settings = s;
+    buildScreens(s);
+    const st = s.station;
+    state.chosen = st && st.id ? st : null;
+    el.interval.value = [10, 30, 60, 300].includes(s.intervalSeconds) ? String(s.intervalSeconds) : '30';
+    showCurrent();
+    refreshForm();
+    return true;
+  } catch (e) {
+    setMsg(el.stationMsg, e.message, true);
+    el.retry.hidden = false;
+    return false;
+  }
+}
+
+async function loadStations() {
+  setMsg(el.stationMsg, 'Loading stations…');
+  el.retry.hidden = true;
+  try {
+    const reply = await request('GET', '/api/stations');
+    const list = reply.status === 200 && reply.json && reply.json.data && reply.json.data.stations;
+    if (!Array.isArray(list)) throw new Error('no list');
+    state.stations = list.filter((s) => s && typeof s.id === 'string' && typeof s.name === 'string');
+    el.search.disabled = false;
+    setMsg(el.stationMsg, 'Type to search.');
+  } catch (e) {
+    setMsg(el.stationMsg, "Couldn't load the station list.", true);
+    el.retry.hidden = false;
+  }
+}
+
+async function start() {
+  if (!state.settings && !(await loadSettings())) return;
+  if (!state.stations) await loadStations();
+}
+
+function renderResults() {
+  el.results.textContent = '';
+  if (!state.stations) return;
+  const { matches, total } = matchStations(state.stations, el.search.value);
+  if (!el.search.value.trim()) {
+    setMsg(el.stationMsg, 'Type to search.');
+    return;
+  }
+  for (const s of matches) {
+    const li = document.createElement('li');
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.textContent = stationLabel(s);
+    b.addEventListener('click', () => choose(s));
+    li.append(b);
+    el.results.append(li);
+  }
+  if (total === 0) setMsg(el.stationMsg, 'No stations match.');
+  else if (total > matches.length) setMsg(el.stationMsg, `Showing ${matches.length} of ${total}. Type more to narrow it down.`);
+  else setMsg(el.stationMsg, total === 1 ? '1 station found.' : `${total} stations found.`);
+}
+
+function choose(s) {
+  state.chosen = {
+    id: s.id,
+    name: s.name,
+    state: typeof s.state === 'string' ? s.state : '',  // the device refuses null
+    latitude: s.latitude,
+    timeZoneOffset: s.timeZoneOffset,
+  };
+  showCurrent();
+  el.search.value = '';
+  el.results.textContent = '';
+  setMsg(el.stationMsg, `Chosen: ${stationLabel(state.chosen)}. Now press Save.`);
+  setMsg(el.saveMsg, '');
+  el.search.focus();
+  refreshForm();
+}
+
+function tideNote(status) {
+  if (status === 'ok') return 'Saved. The tides are showing.';
+  if (status === 'none') return 'Saved. No tide data for this station right now. The device will keep trying.';
+  return 'Saved. Loading tides…';
+}
+
+// Checks for tides every 2 seconds, for up to 30 seconds after the save. A
+// check already sent is allowed to finish; no new one starts after the limit.
+async function watchTides(id, since) {
+  while (id === state.pollId) {
+    await new Promise((done) => setTimeout(done, POLL_EVERY_MS));
+    if (id !== state.pollId) return;
+    if (Date.now() - since >= POLL_FOR_MS) {
+      setMsg(el.saveMsg, 'Saved. The tides are still loading. They will appear on the device when ready.');
+      return;
+    }
+    let status;
+    try {
+      const reply = await request('GET', '/api/settings');
+      status = reply.json && reply.json.tideStatus;
+    } catch (e) {
+      if (id === state.pollId) setMsg(el.saveMsg, "Saved. The device didn't answer when checking the tides.", true);
+      return;
+    }
+    if (id !== state.pollId) return;
+    setMsg(el.saveMsg, tideNote(status));
+    if (status !== 'loading') return;
+  }
+}
+
+async function save() {
+  const id = ++state.pollId;
+  state.saving = true;
+  refreshForm();
+  setMsg(el.saveMsg, 'Saving…');
+  const c = state.chosen;
+  const body = {
+    station: { id: c.id, name: c.name, state: c.state || '', latitude: c.latitude, timeZoneOffset: c.timeZoneOffset },
+    // In the order the device lists its screens.
+    screens: state.available.map((s) => s.id).filter((sid) => ticked().includes(sid)),
+    intervalSeconds: Number(el.interval.value),
+  };
+  try {
+    const reply = await request('POST', '/api/settings', body);
+    if (reply.status !== 200) {
+      setMsg(el.saveMsg, refusal(reply), true);
+    } else {
+      setMsg(el.saveMsg, tideNote(reply.json.tideStatus));
+      if (reply.json.tideStatus === 'loading') watchTides(id, Date.now());
+    }
+  } catch (e) {
+    setMsg(el.saveMsg, e.message, true);
+  } finally {
+    state.saving = false;
+    refreshForm();
+  }
+}
+
+async function forgetWifi() {
+  if (!confirm('Forget the Wi-Fi? The gauge will restart and need to be set up again.')) return;
+  try {
+    const reply = await request('POST', '/api/wifi/forget');
+    if (reply.status !== 200) throw new Error(refusal(reply));
+    setMsg(el.wifiMsg, "The device is restarting. Follow the instructions on the device's screen to set up Wi-Fi again.");
+  } catch (e) {
+    setMsg(el.wifiMsg, e.message, true);
+  }
+}
+
+el.search.addEventListener('input', renderResults);
+el.retry.addEventListener('click', start);
+el.save.addEventListener('click', save);
+el.wifi.addEventListener('click', forgetWifi);
+refreshForm();
+start();
+</script>
+</body>
+</html>

@@ -253,6 +253,10 @@ jobs:
       - name: Run native unit tests
         run: pio test -e native
 
+      # The gauge settings page's station search (Node is on the runner).
+      - name: Run gauge settings page tests
+        run: node --test test/web/search.test.mjs
+
   infra-lint:
     needs: changes
     if: >-
