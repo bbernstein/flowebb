@@ -2,6 +2,7 @@
 #include <Arduino.h>
 #include <WiFi.h>
 #include <esp_system.h>
+#include <esp_timer.h>
 #include <time.h>
 
 #include <cmath>
@@ -22,8 +23,13 @@
 static const int BOOT_BUTTON = 0;
 static const uint32_t HOLD_TO_FORGET_MS = 3000;
 static const uint32_t REDRAW_MS = 1000;
+static const uint32_t DEMO_MS = 60000;
+static const uint32_t HEALTH_LOG_MS = 600000;
 // A nearly full moon closer than NEAR_MOON_KM, so the amber glow can be checked.
 static const int64_t DEMO_MOON_TIME = 1798345600;
+
+// Secure requests run on loop()'s stack, and the station list goes deepest.
+SET_LOOP_TASK_STACK_SIZE(16 * 1024);
 
 static Board lcd;
 static LGFX_Sprite canvas(&lcd);
@@ -39,8 +45,10 @@ static const Screen* chosen[MAX_SCREENS];
 static int chosenCount = 0;
 static Rotation rotation;
 
-// Made-up data for checking the layouts; null shows the real thing.
+// Made-up data for checking the layouts; null shows the real thing. It ends by
+// itself, so a gauge is never left showing a made-up tide.
 static const Screen* demo = nullptr;
+static uint32_t demoStartedAt = 0;
 static TideSeries demoTides;
 
 static bool redrawNow = true;
@@ -90,11 +98,14 @@ static bool applySettings(const GaugeSettings& next) {
     return true;
 }
 
+static void forgetWifi();
+
 static void startSettingsServer() {
     SettingsServer::Hooks hooks;
     hooks.current = []() { return settings; };
     hooks.apply = applySettings;
     hooks.tideStatus = []() { return tideStatus(tides, tideTried, time(nullptr)); };
+    hooks.forget = forgetWifi;
     SettingsServer::begin(hooks);
 }
 
@@ -207,6 +218,13 @@ static void fillDemoTides(int64_t now) {
     }
 }
 
+// Null goes back to the real screens.
+static void setDemo(const Screen* screen) {
+    demo = screen;
+    demoStartedAt = millis();
+    redrawNow = true;
+}
+
 // Returns true if a screenshot was asked for.
 static bool readKeys() {
     bool shot = false;
@@ -219,16 +237,13 @@ static bool readKeys() {
                 WifiSetup::printScanCheck();
                 break;
             case '0':
-                demo = nullptr;
-                redrawNow = true;
+                setDemo(nullptr);
                 break;
             case '1':
-                demo = findScreen("tide");
-                redrawNow = true;
+                setDemo(findScreen("tide"));
                 break;
             case '2':
-                demo = findScreen("moon");
-                redrawNow = true;
+                setDemo(findScreen("moon"));
                 break;
             default:
                 break;
@@ -237,7 +252,10 @@ static bool readKeys() {
     return shot;
 }
 
+// Does not return.
 static void forgetWifi() {
+    // BOOT can be held during the first 10 seconds, before loop() clears this.
+    SettingsStore::setShortRuns(0);
     SystemScreens::message(canvas, "Wi-Fi cleared", "Restarting", "for setup");
     canvas.pushSprite(0, 0);
     WifiSetup::forgetAndRestart();
@@ -255,6 +273,15 @@ static void checkForgetButton() {
         pressedAt = millis();
     }
     if (millis() - pressedAt >= HOLD_TO_FORGET_MS) forgetWifi();
+}
+
+// For finding a slow memory leak or an unexpected restart after a long run.
+static void logHealth() {
+    static uint32_t loggedAt = 0;
+    if (millis() - loggedAt < HEALTH_LOG_MS) return;
+    loggedAt = millis();
+    Serial.printf("Up %lu s, free heap %u, lowest free heap %u\n", (unsigned long)(esp_timer_get_time() / 1000000),
+                  (unsigned)ESP.getFreeHeap(), (unsigned)ESP.getMinFreeHeap());
 }
 
 void setup() {
@@ -301,9 +328,14 @@ void loop() {
         serving = true;
         startSettingsServer();
     }
-    SettingsServer::loop();
+    // Answering the phone and fetching tides can both block for longer than a
+    // quick restart lasts. Neither starts until the count is cleared, or
+    // unplugging during one would count as a quick restart. The phone just waits.
+    if (shortRunOver) SettingsServer::loop();
+    logHealth();
 
     const bool shot = readKeys();
+    if (demo && millis() - demoStartedAt >= DEMO_MS) setDemo(nullptr);
     const int64_t now = time(nullptr);
 
     Frame frame = chooseFrame(now);
@@ -331,6 +363,6 @@ void loop() {
         dumpCanvas();
     }
     // Last, so a station saved in this pass is on the LCD before the wait.
-    refreshTides(now);
+    if (shortRunOver) refreshTides(now);
     delay(20);
 }

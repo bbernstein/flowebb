@@ -11,7 +11,7 @@ constexpr size_t HTTP_MAX_BODY = 2048;  // settings are a few hundred bytes
 
 struct HttpRequest {
     std::string method, path;  // path without the query
-    bool fromPage = false;     // sent "X-FlowEbb: 1", which other sites' pages can't
+    bool fromPage = false;     // sent "X-FlowEbb: 1" (see refuseOtherSites in SettingsServer.cpp)
     std::string body;
 };
 

@@ -6,7 +6,6 @@
 #include <vector>
 
 #include "TideClient.h"
-#include "WifiSetup.h"
 #include "core/HttpRequest.h"
 #include "screens/Screen.h"
 
@@ -21,6 +20,9 @@ const char* JSON_TYPE = "application/json";
 const uint32_t REQUEST_MS = 2000;
 const uint32_t REFUSED_MS = 1000;
 const uint32_t FORGET_DELAY_MS = 1000;
+// In total, so that a phone reading slowly can't hold loop() for minutes. The
+// page gives up after the same time.
+const uint32_t STATIONS_MS = 60000;
 
 // The core WebServer, with its routing and answers but our own reading of
 // requests (see HttpRequest.h). The library stores the body before a handler
@@ -125,7 +127,9 @@ uint32_t forgetAskedAt = 0;
 
 void sendError(int code, const std::string& reason) { server.send(code, JSON_TYPE, errorReply(reason).c_str()); }
 
-// Other sites' pages can't add this header, because the device never allows it.
+// An ordinary page from another site can't add this header, because the device
+// never allows it. It does not stop DNS rebinding: a page whose own name is made
+// to point at the device counts as the same site and can send the header.
 bool refuseOtherSites() {
     if (server.request().fromPage) return false;
     sendError(403, "Use the settings page");
@@ -151,8 +155,11 @@ void saveSettings() {
 
 void sendStations() {
     bool started = false;
+    const uint32_t startedAt = millis();
     const bool whole = TideClient::streamStations(
-        [](const uint8_t* data, size_t len) { return server.sendBlock(data, len); },
+        [startedAt](const uint8_t* data, size_t len) {
+            return millis() - startedAt < STATIONS_MS && server.sendBlock(data, len);
+        },
         [&started]() {
             started = true;
             server.setContentLength(CONTENT_LENGTH_UNKNOWN);  // chunked
@@ -198,7 +205,7 @@ void loop() {
     if (!running) return;
     server.handleClient();
     // After a pause, so the phone gets its answer first.
-    if (forgetting && millis() - forgetAskedAt >= FORGET_DELAY_MS) WifiSetup::forgetAndRestart();
+    if (forgetting && millis() - forgetAskedAt >= FORGET_DELAY_MS) hooks.forget();
 }
 
 }  // namespace SettingsServer

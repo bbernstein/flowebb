@@ -89,7 +89,7 @@ int post(WiFiClientSecure& client, HTTPClient& http, const char* body, size_t le
     return http.POST((uint8_t*)body, len);
 }
 
-// Secure connections use most of the stack that loop() has.
+// Secure connections use the most of loop()'s stack (its size is set in main.cpp).
 void printMemory() {
     Serial.printf("Free heap %u, least free stack %u\n", (unsigned)ESP.getFreeHeap(),
                   (unsigned)uxTaskGetStackHighWaterMark(nullptr));
@@ -131,7 +131,8 @@ bool streamStations(std::function<bool(const uint8_t*, size_t)> write, std::func
     const int sent = http.writeToStream(&out);  // negative if cut short at either end
     Serial.printf("Station list: %d\n", sent);
     printMemory();
-    return sent > 0;
+    // The sizes differ if the answer was cut short, or came without a size to check.
+    return sent > 0 && sent == http.getSize();
 }
 
 }  // namespace TideClient
