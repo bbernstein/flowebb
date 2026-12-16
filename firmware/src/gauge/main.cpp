@@ -1,31 +1,287 @@
 // FlowEbb tide gauge: round 240x240 LCD (Waveshare ESP32-S3-LCD-1.28).
 #include <Arduino.h>
+#include <WiFi.h>
+#include <esp_system.h>
+#include <time.h>
+
+#include <cmath>
+#include <cstring>
+#include <vector>
 
 #include "Board.h"
+#include "SettingsStore.h"
+#include "WifiSetup.h"
 #include "core/ChartMath.h"
+#include "core/View.h"
+#include "screens/Screen.h"
+#include "screens/SystemScreens.h"
+
+static const int BOOT_BUTTON = 0;
+static const uint32_t HOLD_TO_FORGET_MS = 3000;
+static const uint32_t REDRAW_MS = 1000;
+// A nearly full moon closer than NEAR_MOON_KM, so the amber glow can be checked.
+static const int64_t DEMO_MOON_TIME = 1798345600;
 
 static Board lcd;
 static LGFX_Sprite canvas(&lcd);
 
-// Arduino's event task also reads every finished Wi-Fi scan, and reading empties
-// the list. It often beat Bluetooth setup to it, so the phone app was told there
-// were no networks. The linker (--wrap in platformio.ini) sends that call here
-// instead. WiFi.scanNetworks() therefore does not work in this program.
-extern "C" void __wrap__ZN13WiFiScanClass9_scanDoneEv() {}
+static GaugeSettings settings;
+static TideSeries tides;
+static bool tideTried = false;             // a request for this station has finished
+static bool stationSavedThisBoot = false;  // the owner just used the page
+
+// The screens picked in settings, in that order. `rotation` indexes this list.
+static const Screen* chosen[MAX_SCREENS];
+static int chosenCount = 0;
+static Rotation rotation;
+
+// Made-up data for checking the layouts; null shows the real thing.
+static const Screen* demo = nullptr;
+static TideSeries demoTides;
+
+static bool redrawNow = true;
+
+// What is on the LCD: a full-screen state, or one screen when view is Screens.
+struct Frame {
+    View view;
+    const Screen* screen;
+};
+
+static const Screen* findScreen(const char* id) {
+    int count;
+    Screen* const* all = allScreens(count);
+    for (int i = 0; i < count; i++) {
+        if (strcmp(all[i]->info().id, id) == 0) return all[i];
+    }
+    return nullptr;
+}
+
+static void useSettings(const GaugeSettings& s) {
+    settings = s;
+    chosenCount = 0;
+    for (const std::string& id : settings.screens) {
+        const Screen* screen = findScreen(id.c_str());
+        if (screen && chosenCount < MAX_SCREENS) chosen[chosenCount++] = screen;
+    }
+    rotation = Rotation();
+    redrawNow = true;
+}
+
+static GaugeSettings loadSettings() {
+    int count;
+    Screen* const* all = allScreens(count);
+    std::vector<ScreenInfo> known;
+    for (int i = 0; i < count; i++) known.push_back(all[i]->info());
+    return SettingsStore::load(known.data(), count);
+}
+
+static Frame chooseFrame(int64_t now) {
+    const ScreenContext ctx = {now, tides, settings};
+    bool ready[MAX_SCREENS];
+    bool anyReady = false;
+    for (int i = 0; i < chosenCount; i++) {
+        ready[i] = chosen[i]->ready(ctx);
+        anyReady = anyReady || ready[i];
+    }
+
+    ViewInputs in;
+    in.pairing = WifiSetup::pairing();
+    in.online = WifiSetup::online();
+    in.everOnline = WifiSetup::everOnline();
+    in.clockSet = clockSet(now);
+    in.hasStation = settings.hasStation();
+    in.stationSavedThisBoot = stationSavedThisBoot;
+    in.anyScreenReady = anyReady;
+    in.tideTried = tideTried;
+    in.offlineMs = WifiSetup::offlineMs();
+    in.sinceFirstOnlineMs = WifiSetup::sinceFirstOnlineMs();
+
+    Frame frame = {chooseView(in), nullptr};
+    if (frame.view == View::Screens) {
+        int i = rotate(rotation, ready, chosenCount, millis(), settings.intervalSeconds * 1000u);
+        frame.screen = chosen[i];  // never -1: this view means one is ready
+    }
+    return frame;
+}
+
+static void drawSettingsLink(const char* title) {
+    // Kept for a drop while the code is showing, when the address reads 0.0.0.0.
+    static String ip;
+    if (WifiSetup::online()) ip = WiFi.localIP().toString();
+    SystemScreens::settingsLink(canvas, title, ip.c_str(), WifiSetup::hostName());
+}
+
+static void draw(const Frame& frame, const ScreenContext& ctx, const char* shownPin) {
+    switch (frame.view) {
+        case View::Pairing:
+            SystemScreens::pairing(canvas, WifiSetup::pairingName(), shownPin, WifiSetup::pairState());
+            break;
+        case View::Joining:
+            SystemScreens::message(canvas, "Joining Wi-Fi", "", "");
+            break;
+        case View::CantJoin:
+            SystemScreens::message(canvas, "Can't join Wi-Fi", "To set up again, unplug it", "within 10 s, 3 times");
+            break;
+        case View::ChooseStation:
+            drawSettingsLink("Choose your station");
+            break;
+        case View::GettingTime:
+            SystemScreens::message(canvas, "Getting the time", "", "");
+            break;
+        case View::SettingsReminder:
+            drawSettingsLink("Settings");
+            break;
+        case View::Screens:
+            frame.screen->draw(canvas, ctx);
+            break;
+        case View::LoadingTides:
+            SystemScreens::message(canvas, "Getting tides", "", "");
+            break;
+        case View::NoTides:
+            SystemScreens::message(canvas, "No tide data", "Trying again soon", "");
+            break;
+    }
+}
+
+// Sends the picture over serial so a computer can save it (tools/gauge_screenshot.py).
+static void dumpCanvas() {
+    if (!canvas.getBuffer()) return;
+    Serial.print("\nFRAME\n");
+    Serial.write((const uint8_t*)canvas.getBuffer(), SCREEN * SCREEN * 2);
+    Serial.flush();
+}
+
+static void fillDemoTides(int64_t now) {
+    const double period = 12.42 * 3600;
+    const int32_t offset = settings.station.timeZoneOffset;
+    demoTides = TideSeries();
+    demoTides.fetchedAt = now;
+    for (int64_t t = now - 13 * 3600; t <= now + 13 * 3600; t += 360) {
+        demoTides.points.push_back({t, (float)(2.2 + 2.0 * sin(2 * PI * (double)(t - now) / period + 0.6)), offset});
+    }
+    const std::vector<TidePoint>& p = demoTides.points;
+    for (size_t i = 1; i + 1 < p.size(); i++) {
+        float a = p[i - 1].height, b = p[i].height, c = p[i + 1].height;
+        if ((b > a && b >= c) || (b < a && b <= c)) demoTides.turns.push_back({p[i].time, b, b > a, offset});
+    }
+}
+
+// Returns true if a screenshot was asked for.
+static bool readKeys() {
+    bool shot = false;
+    while (Serial.available()) {
+        switch (Serial.read()) {
+            case 's':
+                shot = true;
+                break;
+            case 'w':
+                WifiSetup::printScanCheck();
+                break;
+            case '0':
+                demo = nullptr;
+                redrawNow = true;
+                break;
+            case '1':
+                demo = findScreen("tide");
+                redrawNow = true;
+                break;
+            case '2':
+                demo = findScreen("moon");
+                redrawNow = true;
+                break;
+            default:
+                break;
+        }
+    }
+    return shot;
+}
+
+static void forgetWifi() {
+    SystemScreens::message(canvas, "Wi-Fi cleared", "Restarting", "for setup");
+    canvas.pushSprite(0, 0);
+    WifiSetup::forgetAndRestart();
+}
+
+static void checkForgetButton() {
+    static bool held = false;
+    static uint32_t pressedAt = 0;
+    if (digitalRead(BOOT_BUTTON) == HIGH) {
+        held = false;
+        return;
+    }
+    if (!held) {
+        held = true;
+        pressedAt = millis();
+    }
+    if (millis() - pressedAt >= HOLD_TO_FORGET_MS) forgetWifi();
+}
 
 void setup() {
     Serial.begin(115200);
+    Serial.println("\nFlowEbb tide gauge");
+
+    // First, so that even a very short power-up counts. Saved before anything
+    // can restart, so a forget never repeats.
+    const BootDecision boot = onPowerUp(SettingsStore::shortRuns(), esp_reset_reason() == ESP_RST_POWERON);
+    SettingsStore::setShortRuns(boot.shortRuns);
+
+    pinMode(BOOT_BUTTON, INPUT_PULLUP);
     lcd.init();
     lcd.setBrightness(180);
     canvas.setColorDepth(16);
     canvas.setPsram(true);
     if (!canvas.createSprite(SCREEN, SCREEN)) Serial.println("No memory for the screen buffer");
-    canvas.fillScreen(TFT_BLACK);
-    canvas.setFont(&fonts::FreeSansBold12pt7b);
-    canvas.setTextDatum(textdatum_t::middle_center);
-    canvas.setTextColor(TFT_WHITE);
-    canvas.drawString("FlowEbb", CENTER, CENTER);
+    if (boot.forgetWifi) forgetWifi();
+    SystemScreens::message(canvas, "FlowEbb", "Starting", "");
     canvas.pushSprite(0, 0);
+
+    useSettings(loadSettings());
+    WifiSetup::begin();
 }
 
-void loop() { delay(1000); }
+void loop() {
+    static bool shortRunOver = false, wasOnline = false;
+    static Frame shown = {View::Joining, nullptr};
+    static uint32_t drawnAt = 0;
+
+    if (!shortRunOver && millis() >= QUICK_RESTART_MS) {
+        shortRunOver = true;
+        SettingsStore::setShortRuns(0);
+    }
+    checkForgetButton();
+    WifiSetup::loop();
+
+    // Started on each join rather than at boot: the time client waits longer
+    // after each failure, up to minutes, and pairing can take that long.
+    if (WifiSetup::online() && !wasOnline) configTime(0, 0, "pool.ntp.org");
+    wasOnline = WifiSetup::online();
+
+    const bool shot = readKeys();
+    const int64_t now = time(nullptr);
+
+    Frame frame = chooseFrame(now);
+    if (demo) {
+        frame = {View::Screens, demo};
+        // Also refilled when the clock is set and jumps away from the data.
+        if (!coversNow(demoTides, now)) fillDemoTides(now);
+    }
+    const ScreenContext real = {now, tides, settings};
+    const ScreenContext madeUp = {demo == findScreen("moon") ? DEMO_MOON_TIME : now, demoTides, settings};
+    const ScreenContext& ctx = demo ? madeUp : real;
+
+    const uint32_t redrawMs = frame.screen ? frame.screen->redrawMs() : REDRAW_MS;
+    const bool changed = frame.view != shown.view || frame.screen != shown.screen;
+    if (redrawNow || changed || millis() - drawnAt >= redrawMs) {
+        redrawNow = false;
+        shown = frame;
+        drawnAt = millis();
+        draw(frame, ctx, WifiSetup::pin());
+        canvas.pushSprite(0, 0);
+    }
+    if (shot) {
+        // Drawn again because a screenshot must never carry the real PIN.
+        draw(frame, ctx, "00000000");
+        dumpCanvas();
+    }
+    delay(20);
+}

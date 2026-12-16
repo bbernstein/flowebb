@@ -46,4 +46,5 @@ bool isStale(const TideSeries&, int64_t now);  // fetched over 24 h ago
 
 std::string stationLocalIso(int64_t t, int32_t offset);  // "2026-12-16T16:54:00"
 std::string clockText(int64_t t, int32_t offset);        // "4:54pm", "12:05am"
+std::string heightText(float feet);                      // "3.2 ft"; "" for NAN
 std::string tidesRequestBody(const std::string& stationId, int64_t now, int32_t offset);

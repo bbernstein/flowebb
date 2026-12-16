@@ -1,9 +1,18 @@
 """Save what the LCD shows as a PNG.
 
-Usage: ~/.platformio/penv/bin/python tools/screenshot.py PORT OUT.png [WAIT_S] [d]
+Usage (from firmware/):
+  ~/.platformio/penv/bin/python tools/gauge_screenshot.py PORT OUT.png [WAIT_S [KEY]]
+
 Opening the port restarts the board, so this waits WAIT_S seconds (default 5)
-before the capture. Use about 20 to let it join Wi-Fi and fetch the real tide.
-Pass d to show the made-up demo curve instead.
+before the capture. Use about 40 to see the real screens: after joining Wi-Fi
+the board shows the settings QR code for 20 seconds first.
+
+KEY is sent before the capture: 1 for the tide or 2 for the moon with made-up
+data, 0 for the normal screens. The pairing screen is captured with PIN
+00000000, never the real one.
+
+A restart may count as unplugging. Three in a row within 10 seconds of starting
+clear the saved Wi-Fi, so don't stop this script early over and over.
 """
 import struct
 import sys
@@ -38,9 +47,9 @@ def main():
     port.port, port.baudrate, port.timeout = sys.argv[1], 115200, 30
     port.dtr = port.rts = False
     port.open()
-    time.sleep(next((float(a) for a in sys.argv[3:] if a != "d"), 5))
-    if "d" in sys.argv[3:]:
-        port.write(b"d")
+    time.sleep(float(sys.argv[3]) if len(sys.argv) > 3 else 5)
+    if len(sys.argv) > 4:
+        port.write(sys.argv[4].encode())
         time.sleep(1.5)
     port.reset_input_buffer()
     port.write(b"s")

@@ -1,0 +1,148 @@
+#include "WifiSetup.h"
+
+#include <Arduino.h>
+#include <ESPmDNS.h>
+#include <WiFi.h>
+#include <WiFiProv.h>
+#include <esp_wifi.h>
+
+#include "core/ElapsedMs.h"
+
+// Arduino's event task also reads every finished Wi-Fi scan, and reading empties
+// the list. It often beat Bluetooth setup to it, so the phone app was told there
+// were no networks. The linker (--wrap in platformio.ini) sends that call here
+// instead. WiFi.scanNetworks() therefore does not work in this program.
+extern "C" void __wrap__ZN13WiFiScanClass9_scanDoneEv() {}
+
+// The setup manager's own scan calls, the same ones the phone app triggers.
+extern "C" esp_err_t wifi_prov_mgr_wifi_scan_start(bool blocking, bool passive, uint8_t group_channels, uint32_t period_ms);
+extern "C" bool wifi_prov_mgr_wifi_scan_finished(void);
+extern "C" uint16_t wifi_prov_mgr_wifi_scan_result_count(void);
+
+namespace {
+
+const uint32_t RETRY_MS = 30000;
+
+char provName[16];
+char pinText[9];
+char host[20];
+
+// Written by the Wi-Fi event task, read by loop().
+volatile bool provisioning = false;
+volatile WifiSetup::PairState provState = WifiSetup::PairState::Waiting;
+
+// Written by loop() only.
+bool isPairing = false, isOnline = false, joinedOnce = false, mdnsUp = false;
+uint32_t lastRetry = 0;
+ElapsedMs offline, sinceFirstOnline;
+
+void onWiFiEvent(arduino_event_t* event) {
+    switch (event->event_id) {
+        case ARDUINO_EVENT_PROV_START:
+            provisioning = true;
+            Serial.println("Bluetooth setup started");
+            break;
+        case ARDUINO_EVENT_PROV_CRED_RECV:
+            provState = WifiSetup::PairState::Joining;
+            Serial.println("Wi-Fi details received");
+            break;
+        case ARDUINO_EVENT_PROV_CRED_FAIL:
+            provState = WifiSetup::PairState::Refused;
+            wifi_prov_mgr_reset_sm_state_on_failure();  // let the app try again
+            Serial.println("Wi-Fi details rejected");
+            break;
+        case ARDUINO_EVENT_PROV_END:
+            provisioning = false;
+            Serial.println("Bluetooth setup finished");
+            break;
+        case ARDUINO_EVENT_WIFI_STA_GOT_IP:
+            Serial.println("Wi-Fi connected");
+            break;
+        default:
+            break;
+    }
+}
+
+bool startMdns() {
+    if (!MDNS.begin(host)) return false;
+    MDNS.addService("http", "tcp", 80);
+    return true;
+}
+
+}  // namespace
+
+namespace WifiSetup {
+
+void begin() {
+    uint8_t mac[6];
+    esp_read_mac(mac, ESP_MAC_WIFI_STA);
+    snprintf(provName, sizeof(provName), "PROV_%02X%02X%02X", mac[3], mac[4], mac[5]);
+    snprintf(host, sizeof(host), "flowebb-%02x%02x%02x", mac[3], mac[4], mac[5]);
+
+    offline.restart(millis());
+    lastRetry = millis();
+    WiFi.onEvent(onWiFiEvent);
+    WiFi.mode(WIFI_STA);  // radio on first, so the PIN comes from real entropy
+    snprintf(pinText, sizeof(pinText), "%08u", (unsigned)(esp_random() % 100000000u));
+    WiFiProv.beginProvision(WIFI_PROV_SCHEME_BLE, WIFI_PROV_SCHEME_HANDLER_FREE_BTDM,
+                            WIFI_PROV_SECURITY_1, pinText, provName);
+}
+
+void loop() {
+    const uint32_t ms = millis();
+    isPairing = provisioning;
+    // Wi-Fi is up a few seconds before the phone app finishes. Waiting for that
+    // gives the settings QR code its full time on screen.
+    isOnline = !isPairing && WiFi.status() == WL_CONNECTED;
+
+    if (isOnline && !joinedOnce) {
+        joinedOnce = true;
+        sinceFirstOnline.restart(ms);
+    }
+    if (joinedOnce) sinceFirstOnline.update(ms);
+    // Once started, mDNS follows later drops and rejoins by itself.
+    if (isOnline && !mdnsUp) {
+        mdnsUp = startMdns();
+    }
+
+    if (isOnline || isPairing) {
+        offline.restart(ms);
+        lastRetry = ms;
+        return;
+    }
+    offline.update(ms);
+    if (ms - lastRetry >= RETRY_MS) {
+        lastRetry = ms;
+        WiFi.reconnect();
+    }
+}
+
+bool pairing() { return isPairing; }
+PairState pairState() { return provState; }
+bool online() { return isOnline; }
+bool everOnline() { return joinedOnce; }
+uint32_t offlineMs() { return offline.ms(); }
+uint32_t sinceFirstOnlineMs() { return sinceFirstOnline.ms(); }
+const char* pairingName() { return provName; }
+const char* pin() { return pinText; }
+const char* hostName() { return host; }
+
+void forgetAndRestart() {
+    // The driver must be running, and at boot it isn't yet.
+    WiFi.mode(WIFI_STA);
+    // Clears only the Wi-Fi driver's own storage, not the "gauge" settings.
+    esp_err_t err = esp_wifi_restore();
+    if (err != ESP_OK) Serial.printf("Could not clear Wi-Fi: error %d\n", err);
+    delay(1000);
+    ESP.restart();
+}
+
+void printScanCheck() {
+    if (!isPairing) return;
+    esp_err_t err = wifi_prov_mgr_wifi_scan_start(true, false, 5, 120);
+    delay(500);
+    Serial.printf("setup scan: err %d, finished %d, setup sees %u\n", err,
+                  wifi_prov_mgr_wifi_scan_finished(), wifi_prov_mgr_wifi_scan_result_count());
+}
+
+}  // namespace WifiSetup

@@ -186,6 +186,14 @@ std::string clockText(int64_t t, int32_t offset) {
     return buf;
 }
 
+std::string heightText(float feet) {
+    if (std::isnan(feet)) return "";
+    if (feet < 0 && feet > -0.05f) feet = 0;  // would print as "-0.0"
+    char buf[48];
+    snprintf(buf, sizeof buf, "%.1f ft", feet);
+    return buf;
+}
+
 std::string tidesRequestBody(const std::string& stationId, int64_t now, int32_t offset) {
     // The ID goes in as a variable so it can never alter the query text.
     JsonDocument doc;

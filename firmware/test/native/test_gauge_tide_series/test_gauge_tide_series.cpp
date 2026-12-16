@@ -243,6 +243,15 @@ void test_request_window() {
     TEST_ASSERT_TRUE(q.find("extremes") != std::string::npos);
 }
 
+void test_height_text() {
+    TEST_ASSERT_EQUAL_STRING("3.2 ft", heightText(3.21f).c_str());
+    TEST_ASSERT_EQUAL_STRING("-1.4 ft", heightText(-1.4f).c_str());
+    // Low water is often just under zero; "-0.0" looks broken.
+    TEST_ASSERT_EQUAL_STRING("0.0 ft", heightText(-0.04f).c_str());
+    TEST_ASSERT_EQUAL_STRING("-0.1 ft", heightText(-0.06f).c_str());
+    TEST_ASSERT_EQUAL_STRING("", heightText(NAN).c_str());
+}
+
 int main() {
     UNITY_BEGIN();
     RUN_TEST(test_parses_points_turns_and_offsets);
@@ -258,6 +267,7 @@ int main() {
     RUN_TEST(test_refresh_rule);
     RUN_TEST(test_stale_after_24_hours);
     RUN_TEST(test_clock_text);
+    RUN_TEST(test_height_text);
     RUN_TEST(test_local_iso);
     RUN_TEST(test_request_window);
     return UNITY_END();
