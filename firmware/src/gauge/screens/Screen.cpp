@@ -16,3 +16,9 @@ Screen* const* allScreens(int& count) {
     count = SCREEN_COUNT;
     return SCREENS;
 }
+
+std::vector<ScreenInfo> screenInfos() {
+    std::vector<ScreenInfo> infos;
+    for (int i = 0; i < SCREEN_COUNT; i++) infos.push_back(SCREENS[i]->info());
+    return infos;
+}

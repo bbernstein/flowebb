@@ -8,8 +8,11 @@
 #include <cstring>
 #include <vector>
 
+#include "../services/FetchBackoff.h"
 #include "Board.h"
+#include "SettingsServer.h"
 #include "SettingsStore.h"
+#include "TideClient.h"
 #include "WifiSetup.h"
 #include "core/ChartMath.h"
 #include "core/View.h"
@@ -27,6 +30,7 @@ static LGFX_Sprite canvas(&lcd);
 
 static GaugeSettings settings;
 static TideSeries tides;
+static FetchBackoffState tideBackoff;
 static bool tideTried = false;             // a request for this station has finished
 static bool stationSavedThisBoot = false;  // the owner just used the page
 
@@ -68,11 +72,48 @@ static void useSettings(const GaugeSettings& s) {
 }
 
 static GaugeSettings loadSettings() {
-    int count;
-    Screen* const* all = allScreens(count);
-    std::vector<ScreenInfo> known;
-    for (int i = 0; i < count; i++) known.push_back(all[i]->info());
-    return SettingsStore::load(known.data(), count);
+    const std::vector<ScreenInfo> known = screenInfos();
+    return SettingsStore::load(known.data(), (int)known.size());
+}
+
+// The settings page was saved. Changes nothing if flash can't be written.
+static bool applySettings(const GaugeSettings& next) {
+    if (!SettingsStore::save(next)) return false;
+    if (next.station.id != settings.station.id) {
+        // Dropped here, so the old station's tides are never drawn as the new one's.
+        tides = TideSeries();
+        tideBackoff = FetchBackoffState();
+        tideTried = false;
+        stationSavedThisBoot = true;
+    }
+    useSettings(next);
+    return true;
+}
+
+static void startSettingsServer() {
+    SettingsServer::Hooks hooks;
+    hooks.current = []() { return settings; };
+    hooks.apply = applySettings;
+    hooks.tideStatus = []() { return tideStatus(tides, tideTried, time(nullptr)); };
+    SettingsServer::begin(hooks);
+}
+
+// Call only from loop(), never while answering the phone. It blocks, and the
+// station can only change in SettingsServer::loop(), so the answer is always for
+// the station that is chosen when it is stored.
+static void refreshTides(int64_t now) {
+    if (!WifiSetup::online() || !clockSet(now) || !settings.hasStation()) return;
+    if (!needsRefresh(tides, settings.station.id, now) || !shouldAttemptFetch(tideBackoff, millis())) return;
+
+    const int32_t offset = offsetAt(tides, now, settings.station.timeZoneOffset);
+    if (TideClient::fetch(settings.station, now, offset, tides) == ParseResult::Ok) {
+        recordFetchSuccess(tideBackoff);
+    } else {
+        // Unlike the LED device, never restarts: the moon still works.
+        recordFetchFailure(tideBackoff, millis());
+    }
+    tideTried = true;
+    redrawNow = true;
 }
 
 static Frame chooseFrame(int64_t now) {
@@ -240,7 +281,7 @@ void setup() {
 }
 
 void loop() {
-    static bool shortRunOver = false, wasOnline = false;
+    static bool shortRunOver = false, wasOnline = false, serving = false;
     static Frame shown = {View::Joining, nullptr};
     static uint32_t drawnAt = 0;
 
@@ -255,6 +296,12 @@ void loop() {
     // after each failure, up to minutes, and pairing can take that long.
     if (WifiSetup::online() && !wasOnline) configTime(0, 0, "pool.ntp.org");
     wasOnline = WifiSetup::online();
+
+    if (WifiSetup::online() && !serving) {
+        serving = true;
+        startSettingsServer();
+    }
+    SettingsServer::loop();
 
     const bool shot = readKeys();
     const int64_t now = time(nullptr);
@@ -283,5 +330,7 @@ void loop() {
         draw(frame, ctx, "00000000");
         dumpCanvas();
     }
+    // Last, so a station saved in this pass is on the LCD before the wait.
+    refreshTides(now);
     delay(20);
 }

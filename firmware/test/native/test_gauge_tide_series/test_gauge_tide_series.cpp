@@ -252,6 +252,12 @@ void test_height_text() {
     TEST_ASSERT_EQUAL_STRING("", heightText(NAN).c_str());
 }
 
+// What the gauge is left with when the owner picks another station.
+void cleared_series_needs_refresh_and_is_not_ready() {
+    TEST_ASSERT_TRUE(needsRefresh(TideSeries(), "9414290", NOW));
+    TEST_ASSERT_FALSE(coversNow(TideSeries(), NOW));
+}
+
 int main() {
     UNITY_BEGIN();
     RUN_TEST(test_parses_points_turns_and_offsets);
@@ -270,5 +276,6 @@ int main() {
     RUN_TEST(test_height_text);
     RUN_TEST(test_local_iso);
     RUN_TEST(test_request_window);
+    RUN_TEST(cleared_series_needs_refresh_and_is_not_ready);
     return UNITY_END();
 }

@@ -3,6 +3,7 @@
 #include <LovyanGFX.hpp>
 
 #include <cstdint>
+#include <vector>
 
 #include "../core/GaugeSettings.h"
 #include "../core/TideSeries.h"
@@ -28,3 +29,4 @@ public:
 
 constexpr int MAX_SCREENS = 8;
 Screen* const* allScreens(int& count);
+std::vector<ScreenInfo> screenInfos();  // the same list, as settings know it
