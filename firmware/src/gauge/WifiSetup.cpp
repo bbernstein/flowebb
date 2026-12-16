@@ -30,6 +30,9 @@ char host[20];
 // Written by the Wi-Fi event task, read by loop().
 volatile bool provisioning = false;
 volatile WifiSetup::PairState provState = WifiSetup::PairState::Waiting;
+// WiFi.status() is not used for this: after some drops (reason AUTH_EXPIRE) it
+// keeps saying "connected" until the address expires, about 2 minutes later.
+volatile bool linkUp = false;
 
 // Written by loop() only.
 bool isPairing = false, isOnline = false, joinedOnce = false, mdnsUp = false;
@@ -56,7 +59,12 @@ void onWiFiEvent(arduino_event_t* event) {
             Serial.println("Bluetooth setup finished");
             break;
         case ARDUINO_EVENT_WIFI_STA_GOT_IP:
+            linkUp = true;
             Serial.println("Wi-Fi connected");
+            break;
+        case ARDUINO_EVENT_WIFI_STA_DISCONNECTED:
+        case ARDUINO_EVENT_WIFI_STA_LOST_IP:
+            linkUp = false;
             break;
         default:
             break;
@@ -93,7 +101,7 @@ void loop() {
     isPairing = provisioning;
     // Wi-Fi is up a few seconds before the phone app finishes. Waiting for that
     // gives the settings QR code its full time on screen.
-    isOnline = !isPairing && WiFi.status() == WL_CONNECTED;
+    isOnline = !isPairing && linkUp;
 
     if (isOnline && !joinedOnce) {
         joinedOnce = true;
@@ -113,6 +121,8 @@ void loop() {
     offline.update(ms);
     if (ms - lastRetry >= RETRY_MS) {
         lastRetry = ms;
+        // Not WiFi.begin(), which does nothing while status() still says
+        // "connected". reconnect() always asks the driver to join.
         WiFi.reconnect();
     }
 }
