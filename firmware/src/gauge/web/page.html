@@ -77,7 +77,7 @@
   </section>
 
   <button type="button" class="primary" id="save" disabled aria-describedby="why saveMsg">Save</button>
-  <p class="note muted" id="why"></p>
+  <p class="note muted" id="why" role="status" aria-live="polite"></p>
   <p class="note" id="saveMsg" role="status" aria-live="polite"></p>
 
   <p><button type="button" class="linkish" id="wifi">Set up Wi-Fi again</button></p>
@@ -302,8 +302,9 @@ function choose(s) {
   if (state.saved && state.saved.id === state.chosen.id) state.chosen = null;
   showCurrent();
   setMsg(el.stationMsg, state.chosen ? 'Now press Save.' : 'That station is already saved.');
-  el.search.focus();
   refreshForm();
+  // Not the search box, which would keep the phone's keyboard up over Save.
+  el.save.focus();
 }
 
 function tideNote(status) {
@@ -356,8 +357,12 @@ async function save() {
       state.saved = back && back.id ? back : body.station;
       state.chosen = null;
       showCurrent();
-      setMsg(el.saveMsg, tideNote(reply.json.tideStatus));
-      if (reply.json.tideStatus === 'loading') watchTides(id, Date.now());
+      if (!body.screens.includes('tide')) {
+        setMsg(el.saveMsg, 'Saved.');  // the tides aren't shown, so their state doesn't matter
+      } else {
+        setMsg(el.saveMsg, tideNote(reply.json.tideStatus));
+        if (reply.json.tideStatus === 'loading') watchTides(id, Date.now());
+      }
     }
   } catch (e) {
     setMsg(el.saveMsg, e.message, true);
@@ -368,12 +373,15 @@ async function save() {
 
 async function forgetWifi() {
   if (!confirm('Forget the Wi-Fi? The gauge will restart and need to be set up again.')) return;
+  el.wifi.disabled = true;  // comes back only on failure: after success the device restarts
+  setMsg(el.wifiMsg, 'Asking the device to clear its Wi-Fi…');
   try {
     const reply = await request('POST', '/api/wifi/forget');
     if (reply.status !== 200) throw new Error(refusal(reply));
     setMsg(el.wifiMsg, "The device is restarting. Follow the instructions on the device's screen to set up Wi-Fi again.");
   } catch (e) {
     setMsg(el.wifiMsg, e.message, true);
+    el.wifi.disabled = false;
   }
 }
 
