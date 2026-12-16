@@ -35,10 +35,10 @@ enum class ParseResult { Ok, BadJson, ApiError, NoData };
 ParseResult parseTides(const char* json, size_t len, const std::string& stationId, int64_t now,
                        TideSeries& out, ArduinoJson::Allocator* alloc = nullptr);
 
-float heightAt(const TideSeries&, int64_t t);  // NAN outside the data
+float heightAt(const TideSeries&, int64_t t);  // NAN outside the data or in a hole in it
 int nextTurn(const TideSeries&, int64_t now);  // index of first turn after now, or -1
 bool isRising(const TideSeries&, int64_t now);
-bool coversNow(const TideSeries&, int64_t now);
+bool coversNow(const TideSeries&, int64_t now);  // the height now is known
 int32_t offsetAt(const TideSeries&, int64_t t, int32_t fallback);  // nearest point's offset
 
 bool needsRefresh(const TideSeries&, const std::string& stationId, int64_t now);

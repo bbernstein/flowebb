@@ -252,6 +252,59 @@ void test_height_text() {
     TEST_ASSERT_EQUAL_STRING("", heightText(NAN).c_str());
 }
 
+// Tides every 6 minutes from 24 h before NOW to 49 h after, except between
+// `from` and `to`, whose own points are kept.
+static TideSeries seriesWithHole(int64_t from, int64_t to) {
+    TideSeries s;
+    s.stationId = "9414290";
+    s.fetchedAt = NOW;
+    for (int64_t t = NOW - 24 * 3600; t <= NOW + 49 * 3600; t += 360) {
+        if (t > from && t < to) continue;
+        s.points.push_back({t, 2.0f, EST});
+    }
+    return s;
+}
+
+void test_no_height_inside_a_hole_in_the_data() {
+    const int64_t from = NOW - 10 * 3600, to = NOW + 10 * 3600;
+    const TideSeries s = seriesWithHole(from, to);
+    TEST_ASSERT_TRUE(std::isnan(heightAt(s, NOW)));
+    TEST_ASSERT_TRUE(std::isnan(heightAt(s, from + 1)));
+    TEST_ASSERT_TRUE(std::isnan(heightAt(s, to - 1)));
+    TEST_ASSERT_FALSE(coversNow(s, NOW));
+    TEST_ASSERT_FALSE(coversNow(s, from + 1));
+    TEST_ASSERT_FALSE(coversNow(s, to - 1));
+}
+
+void test_the_data_on_both_sides_of_a_hole_still_counts() {
+    const int64_t from = NOW - 10 * 3600, to = NOW + 10 * 3600;
+    const TideSeries s = seriesWithHole(from, to);
+    const int64_t known[] = {from - 180, from, to, to + 180};
+    for (int64_t t : known) {
+        TEST_ASSERT_FLOAT_WITHIN(0.001f, 2.0f, heightAt(s, t));
+        TEST_ASSERT_TRUE(coversNow(s, t));
+    }
+}
+
+void test_points_up_to_thirty_minutes_apart_are_joined() {
+    TideSeries s;
+    s.points = {{NOW, 1.0f, EST}, {NOW + 1800, 3.0f, EST}, {NOW + 1800 + 1801, 5.0f, EST}};
+    TEST_ASSERT_FLOAT_WITHIN(0.001f, 2.0f, heightAt(s, NOW + 900));
+    TEST_ASSERT_TRUE(coversNow(s, NOW + 900));
+    TEST_ASSERT_TRUE(std::isnan(heightAt(s, NOW + 2700)));
+    TEST_ASSERT_FALSE(coversNow(s, NOW + 2700));
+    // A point itself is always known, whatever is around it.
+    TEST_ASSERT_FLOAT_WITHIN(0.001f, 3.0f, heightAt(s, NOW + 1800));
+    TEST_ASSERT_FLOAT_WITHIN(0.001f, 5.0f, heightAt(s, NOW + 3601));
+}
+
+void test_refresh_when_the_clock_stepped_back() {
+    const TideSeries s = seriesWithHole(NOW, NOW);  // no hole
+    TEST_ASSERT_FALSE(needsRefresh(s, "9414290", NOW));
+    TEST_ASSERT_TRUE(needsRefresh(s, "9414290", NOW - 1));
+    TEST_ASSERT_TRUE(needsRefresh(s, "9414290", NOW - 3600));
+}
+
 // What the gauge is left with when the owner picks another station.
 void cleared_series_needs_refresh_and_is_not_ready() {
     TEST_ASSERT_TRUE(needsRefresh(TideSeries(), "9414290", NOW));
@@ -276,6 +329,10 @@ int main() {
     RUN_TEST(test_height_text);
     RUN_TEST(test_local_iso);
     RUN_TEST(test_request_window);
+    RUN_TEST(test_no_height_inside_a_hole_in_the_data);
+    RUN_TEST(test_the_data_on_both_sides_of_a_hole_still_counts);
+    RUN_TEST(test_points_up_to_thirty_minutes_apart_are_joined);
+    RUN_TEST(test_refresh_when_the_clock_stepped_back);
     RUN_TEST(cleared_series_needs_refresh_and_is_not_ready);
     return UNITY_END();
 }

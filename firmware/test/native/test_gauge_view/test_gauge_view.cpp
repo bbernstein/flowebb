@@ -105,6 +105,22 @@ void test_link_drop_after_setup_keeps_screens() {
     TEST_ASSERT_EQUAL(View::Screens, chooseView(in));
 }
 
+void test_station_saved_this_boot_still_waits_for_the_clock() {
+    ViewInputs in = settled();
+    in.sinceFirstOnlineMs = 5000;
+    in.stationSavedThisBoot = true;
+    in.clockSet = false;
+    TEST_ASSERT_EQUAL(View::GettingTime, chooseView(in));
+}
+
+void test_link_drop_during_the_reminder_keeps_it() {
+    ViewInputs in = settled();
+    in.online = false;
+    in.offlineMs = 3000;
+    in.sinceFirstOnlineMs = 8000;
+    TEST_ASSERT_EQUAL(View::SettingsReminder, chooseView(in));
+}
+
 // ---- rotate ----
 
 static const bool ALL[3] = {true, true, true};
@@ -233,6 +249,8 @@ int main() {
     RUN_TEST(test_no_reminder_when_station_saved_this_boot);
     RUN_TEST(test_loading_then_no_tides);
     RUN_TEST(test_link_drop_after_setup_keeps_screens);
+    RUN_TEST(test_station_saved_this_boot_still_waits_for_the_clock);
+    RUN_TEST(test_link_drop_during_the_reminder_keeps_it);
     RUN_TEST(test_rotate_first_call_picks_first_ready);
     RUN_TEST(test_rotate_stays_then_moves_on_at_interval);
     RUN_TEST(test_rotate_wraps);

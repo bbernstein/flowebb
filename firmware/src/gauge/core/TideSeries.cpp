@@ -3,11 +3,15 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
+#include <utility>
 
 namespace {
 
 constexpr int64_t HOUR = 3600;
 constexpr int64_t DAY = 86400;
+// Points normally come every 6 minutes. The API can leave out a whole day, and
+// a line drawn across that would look like a real tide.
+constexpr int64_t MAX_GAP = 30 * 60;
 
 // Days since 1970-01-01 for a civil date (Howard Hinnant's algorithm).
 // timegm is missing on the device, so dates are converted by arithmetic.
@@ -119,6 +123,7 @@ float heightAt(const TideSeries& s, int64_t t) {
     auto hi = std::lower_bound(p.begin(), p.end(), t, [](const TidePoint& a, int64_t v) { return a.time < v; });
     if (hi->time == t) return hi->height;
     auto lo = hi - 1;
+    if (hi->time - lo->time > MAX_GAP) return NAN;
     double f = (double)(t - lo->time) / (double)(hi->time - lo->time);
     return lo->height + (float)(f * (hi->height - lo->height));
 }
@@ -138,9 +143,7 @@ bool isRising(const TideSeries& s, int64_t now) {
     return heightAt(s, now) > heightAt(s, now - 360);  // false if either is NAN
 }
 
-bool coversNow(const TideSeries& s, int64_t now) {
-    return !s.points.empty() && s.points.front().time <= now && now <= s.points.back().time;
-}
+bool coversNow(const TideSeries& s, int64_t now) { return !std::isnan(heightAt(s, now)); }
 
 int32_t offsetAt(const TideSeries& s, int64_t t, int32_t fallback) {
     const auto& p = s.points;
@@ -155,7 +158,8 @@ int32_t offsetAt(const TideSeries& s, int64_t t, int32_t fallback) {
 bool needsRefresh(const TideSeries& s, const std::string& stationId, int64_t now) {
     if (s.fetchedAt == 0 || s.stationId != stationId) return true;
     int64_t age = now - s.fetchedAt;
-    if (age >= 12 * HOUR) return true;
+    // Negative when the clock was set back, so the real age is unknown.
+    if (age < 0 || age >= 12 * HOUR) return true;
     // A short answer resets the retry backoff, so wait 15 minutes before asking
     // again or the device would request tides on every loop pass.
     return age >= 15 * 60 && (s.points.empty() || s.points.back().time < now + 13 * HOUR);
