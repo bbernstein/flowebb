@@ -54,6 +54,7 @@
   <section aria-labelledby="stationHead">
     <span class="label" id="stationHead">Station</span>
     <p class="current" id="current">Not chosen yet</p>
+    <p class="current" id="pending" hidden></p>
     <label class="label" for="search">Search by name, state or ID</label>
     <input type="search" id="search" autocomplete="off" autocapitalize="off" spellcheck="false" disabled>
     <p class="note muted" id="stationMsg" role="status" aria-live="polite">Loading settings…</p>
@@ -95,7 +96,7 @@ const POLL_FOR_MS = 30000;
 
 const $ = (id) => document.getElementById(id);
 const el = {
-  current: $('current'), search: $('search'), stationMsg: $('stationMsg'), retry: $('retry'),
+  current: $('current'), pending: $('pending'), search: $('search'), stationMsg: $('stationMsg'), retry: $('retry'),
   results: $('results'), screens: $('screens'), intervalBox: $('intervalBox'), interval: $('interval'),
   save: $('save'), why: $('why'), saveMsg: $('saveMsg'), wifi: $('wifi'), wifiMsg: $('wifiMsg'),
 };
@@ -150,7 +151,9 @@ function refusal(reply) {
 const state = {
   settings: null,   // from the device, once loaded
   stations: null,   // list, once loaded
-  chosen: null,     // station to save
+  saved: null,      // station the device has, from its last reply
+  chosen: null,     // pick not saved yet, or null
+  saving: false,
   available: [],    // [{ id, name }] from the device
   pollId: 0,
 };
@@ -161,8 +164,26 @@ function setMsg(node, text, bad) {
   node.classList.toggle('muted', !bad && node === el.stationMsg);
 }
 
+// The Station line is only what the device has saved. A pick waits below it.
 function showCurrent() {
-  el.current.textContent = state.chosen ? stationLabel(state.chosen) : 'Not chosen yet';
+  el.current.textContent = state.saved ? stationLabel(state.saved) : 'Not chosen yet';
+  el.pending.hidden = !state.chosen;
+  el.pending.textContent = state.chosen ? `Not saved yet: ${stationLabel(state.chosen)}` : '';
+}
+
+// Any edit makes an earlier "Saved" untrue, so stop watching and clear it.
+function edited() {
+  state.pollId++;
+  setMsg(el.saveMsg, '');
+}
+
+function setBusy(busy) {
+  state.saving = busy;
+  el.search.disabled = busy || !state.stations;
+  el.interval.disabled = busy;
+  el.screens.querySelectorAll('input').forEach((box) => (box.disabled = busy));
+  el.results.querySelectorAll('button').forEach((b) => (b.disabled = busy));
+  refreshForm();
 }
 
 function ticked() {
@@ -173,10 +194,10 @@ function refreshForm() {
   const n = ticked().length;
   el.intervalBox.hidden = n < 2;
   let why = '';
-  if (!state.chosen) why = 'Choose a station to save.';
+  if (!state.chosen && !state.saved) why = 'Choose a station to save.';
   else if (n === 0) why = 'Tick at least one screen to save.';
   el.why.textContent = why;
-  el.save.disabled = !!why || !state.settings || state.saving === true;
+  el.save.disabled = !!why || !state.settings || state.saving;
 }
 
 function buildScreens(settings) {
@@ -190,7 +211,7 @@ function buildScreens(settings) {
     box.type = 'checkbox';
     box.value = s.id;
     box.checked = chosen.has(s.id);
-    box.addEventListener('change', refreshForm);
+    box.addEventListener('change', () => { if (state.saving) return; edited(); refreshForm(); });
     const name = document.createElement('span');
     name.textContent = s.name || s.id;
     label.append(box, name);
@@ -210,7 +231,8 @@ async function loadSettings() {
     state.settings = s;
     buildScreens(s);
     const st = s.station;
-    state.chosen = st && st.id ? st : null;
+    state.saved = st && st.id ? st : null;
+    state.chosen = null;
     el.interval.value = [10, 30, 60, 300].includes(s.intervalSeconds) ? String(s.intervalSeconds) : '30';
     showCurrent();
     refreshForm();
@@ -266,6 +288,8 @@ function renderResults() {
 }
 
 function choose(s) {
+  if (state.saving) return;
+  edited();
   state.chosen = {
     id: s.id,
     name: s.name,
@@ -273,11 +297,11 @@ function choose(s) {
     latitude: s.latitude,
     timeZoneOffset: s.timeZoneOffset,
   };
-  showCurrent();
   el.search.value = '';
   el.results.textContent = '';
-  setMsg(el.stationMsg, `Chosen: ${stationLabel(state.chosen)}. Now press Save.`);
-  setMsg(el.saveMsg, '');
+  if (state.saved && state.saved.id === state.chosen.id) state.chosen = null;
+  showCurrent();
+  setMsg(el.stationMsg, state.chosen ? 'Now press Save.' : 'That station is already saved.');
   el.search.focus();
   refreshForm();
 }
@@ -314,10 +338,9 @@ async function watchTides(id, since) {
 
 async function save() {
   const id = ++state.pollId;
-  state.saving = true;
-  refreshForm();
+  setBusy(true);
   setMsg(el.saveMsg, 'Saving…');
-  const c = state.chosen;
+  const c = state.chosen || state.saved;
   const body = {
     station: { id: c.id, name: c.name, state: c.state || '', latitude: c.latitude, timeZoneOffset: c.timeZoneOffset },
     // In the order the device lists its screens.
@@ -329,14 +352,17 @@ async function save() {
     if (reply.status !== 200) {
       setMsg(el.saveMsg, refusal(reply), true);
     } else {
+      const back = reply.json.station;
+      state.saved = back && back.id ? back : body.station;
+      state.chosen = null;
+      showCurrent();
       setMsg(el.saveMsg, tideNote(reply.json.tideStatus));
       if (reply.json.tideStatus === 'loading') watchTides(id, Date.now());
     }
   } catch (e) {
     setMsg(el.saveMsg, e.message, true);
   } finally {
-    state.saving = false;
-    refreshForm();
+    setBusy(false);
   }
 }
 
@@ -352,6 +378,7 @@ async function forgetWifi() {
 }
 
 el.search.addEventListener('input', renderResults);
+el.interval.addEventListener('change', () => { if (!state.saving) edited(); });
 el.retry.addEventListener('click', start);
 el.save.addEventListener('click', save);
 el.wifi.addEventListener('click', forgetWifi);
