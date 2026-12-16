@@ -181,10 +181,16 @@ void test_offset_at_uses_the_nearest_point() {
     TEST_ASSERT_EQUAL_INT32(7, offsetAt(TideSeries(), 1000, 7));
 }
 
+// More tides after the last point, up to and including `end`.
+static void addPoints(TideSeries& s, int64_t end) {
+    for (int64_t t = s.points.back().time + 360; t < end; t += 360) s.points.push_back({t, 1.0f, EST});
+    s.points.push_back({end, 1.0f, EST});
+}
+
 void test_refresh_rule() {
     const int64_t H = 3600;
     TideSeries s = makeSeries();
-    s.points.push_back({NOW + 49 * H, 1.0f, EST});
+    addPoints(s, NOW + 49 * H);
     TEST_ASSERT_FALSE(needsRefresh(s, "9414290", NOW));
     TEST_ASSERT_FALSE(needsRefresh(s, "9414290", NOW + 12 * H - 1));
     TEST_ASSERT_TRUE(needsRefresh(s, "9414290", NOW + 12 * H));
@@ -200,8 +206,9 @@ void test_refresh_rule() {
     TEST_ASSERT_TRUE(needsRefresh(shortData, "9414290", NOW + 900));
     // Data reaching exactly 13 h ahead is enough.
     TideSeries edge = makeSeries();
-    edge.points.push_back({NOW + 900 + 13 * H, 1.0f, EST});
+    addPoints(edge, NOW + 900 + 13 * H);
     TEST_ASSERT_FALSE(needsRefresh(edge, "9414290", NOW + 900));
+    TEST_ASSERT_TRUE(needsRefresh(edge, "9414290", NOW + 901));
 }
 
 void test_stale_after_24_hours() {
@@ -298,6 +305,14 @@ void test_points_up_to_thirty_minutes_apart_are_joined() {
     TEST_ASSERT_FLOAT_WITHIN(0.001f, 5.0f, heightAt(s, NOW + 3601));
 }
 
+void test_refresh_inside_a_hole_waits_fifteen_minutes() {
+    const TideSeries s = seriesWithHole(NOW, NOW + 10 * 3600);
+    TEST_ASSERT_FALSE(needsRefresh(s, "9414290", NOW + 899));
+    TEST_ASSERT_TRUE(needsRefresh(s, "9414290", NOW + 900));
+    // Past the hole the same data is good again.
+    TEST_ASSERT_FALSE(needsRefresh(s, "9414290", NOW + 10 * 3600));
+}
+
 void test_refresh_when_the_clock_stepped_back() {
     const TideSeries s = seriesWithHole(NOW, NOW);  // no hole
     TEST_ASSERT_FALSE(needsRefresh(s, "9414290", NOW));
@@ -332,6 +347,7 @@ int main() {
     RUN_TEST(test_no_height_inside_a_hole_in_the_data);
     RUN_TEST(test_the_data_on_both_sides_of_a_hole_still_counts);
     RUN_TEST(test_points_up_to_thirty_minutes_apart_are_joined);
+    RUN_TEST(test_refresh_inside_a_hole_waits_fifteen_minutes);
     RUN_TEST(test_refresh_when_the_clock_stepped_back);
     RUN_TEST(cleared_series_needs_refresh_and_is_not_ready);
     return UNITY_END();

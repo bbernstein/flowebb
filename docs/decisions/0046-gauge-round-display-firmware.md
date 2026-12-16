@@ -68,8 +68,9 @@ buttons, so every state must be recoverable from a phone or by unplugging it.
   the moon works when the internet doesn't. A moon feed from the API would be a
   schema change.
 - **Tide data.** Asks for 13 hours back to 49 hours ahead. Asks again after 12
-  hours, when the station changes, or when under 13 hours remain ahead, but
-  never more than every 15 minutes after a short answer. Failures use
+  hours, when the station changes, when under 13 hours remain ahead, or when
+  now is in a hole (below), but never more than every 15 minutes after a short
+  or patchy answer. Failures use
   `FetchBackoff` and never restart the device. An answer with no highs or lows
   and every height 0 counts as missing data. So does a hole: the API can return
   a day with no predictions between days that have them, and where the points
