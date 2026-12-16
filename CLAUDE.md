@@ -3,7 +3,8 @@
 FlowEbb is a tide-tracking platform. A Go GraphQL API on AWS Lambda serves NOAA
 tide predictions and stations at `https://api.flowebb.com/graphql`. A Next.js
 static site and ESP32 devices (an LED device and a round-LCD tide gauge)
-consume it. Terraform manages all AWS resources. See `docs/architecture.md` for components and data flow.
+consume it. Terraform manages all AWS resources. See `docs/architecture.md` for
+components and data flow.
 
 ## Never commit secrets or private data
 

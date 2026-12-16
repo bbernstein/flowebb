@@ -23,11 +23,14 @@ buttons, so every state must be recoverable from a phone or by unplugging it.
 - **Settings page served by the device.** Plain HTTP on port 80, no password,
   built into the firmware. The owner picks the station, the screens and how
   often they change. Saving writes flash and takes effect without a restart.
-  Anyone on the same Wi-Fi can open it, and the risk accepted is someone at
-  home changing the station. Changing requests must carry `X-FlowEbb: 1`, so
-  another website open on the phone can't change the device. The phone can't
-  call the API itself (the API only answers browser requests from the FlowEbb
-  site), so the device passes the station list through.
+  Anyone on the same Wi-Fi can open it, and the risk accepted is someone at home
+  changing the station. Changing requests must carry `X-FlowEbb: 1`, which stops
+  an ordinary page from another website, open on the phone, from changing the
+  device. It does not stop DNS rebinding: a page whose own name is made to point
+  at the device counts as the same site and can send the header. Such a page
+  could change the settings or clear the Wi-Fi. The phone can't call the API
+  itself (the API only answers browser requests from the FlowEbb site), so the
+  device passes the station list through, for at most 60 seconds.
 - **Own request reader.** The Arduino `WebServer` keeps every header and the
   whole body before any handler runs, so one huge request could use all memory.
   `LimitedServer` in `SettingsServer.cpp` replaces its reading with
@@ -44,19 +47,21 @@ buttons, so every state must be recoverable from a phone or by unplugging it.
   powered. This differs from the "Wi-Fi off between updates" rule in
   `firmware/CLAUDE.md`, which still holds for the LED device. A battery gauge
   will need to revisit it.
-- **Three quick restarts clear the Wi-Fi.** Starting the device three times in
-  a row, each unplugged within 10 seconds, clears the saved Wi-Fi and opens
+- **Three quick restarts clear the Wi-Fi.** Starting the device three times in a
+  row, each unplugged within 10 seconds, clears the saved Wi-Fi and opens
   pairing. It counts only power-on resets, and the count is cleared 10 seconds
-  after any start. The station and screens are kept. This covers a changed
-  router or password, when the page can't be reached. The page has a "Set up
-  Wi-Fi again" button, and on the bench holding BOOT for 3 seconds does the
-  same.
+  after any start. The device answers the page and fetches tides only after
+  those 10 seconds, because either can block the loop and delay clearing the
+  count. The station and screens are kept. This covers a changed router or
+  password, when the page can't be reached. The page has a "Set up Wi-Fi again"
+  button, and on the bench holding BOOT for 3 seconds does the same.
 - **Settings QR code first.** For 20 seconds after the first join of each
-  power-up, the screen shows a QR code for the settings page, so the page can
-  always be reached again by unplugging the device. It comes before "Getting the
-  time", so a slow time server can't hide it. There is no default station: until
-  one is saved the screen says "Choose your station", because a wrong default
-  looks like a working device.
+  power-up, unless a station was saved since power-up, the screen shows a QR
+  code for the settings page, so the page can always be reached again by
+  unplugging the device. It comes before "Getting the time", so a slow time
+  server can't hide it. There is no default station: until one is saved the
+  screen says "Choose your station", because a wrong default looks like a
+  working device.
 - **Moon computed on the device.** `core/Moon.cpp` ports the position,
   distance and illumination parts of `web/src/utils/moon.ts`
   ([0045](0045-tide-chart-moon-row.md)), so the device and website agree, and
@@ -66,7 +71,11 @@ buttons, so every state must be recoverable from a phone or by unplugging it.
   hours, when the station changes, or when under 13 hours remain ahead, but
   never more than every 15 minutes after a short answer. Failures use
   `FetchBackoff` and never restart the device. An answer with no highs or lows
-  and every height 0 counts as missing data. Station time comes from the data
+  and every height 0 counts as missing data. So does a hole: the API can return
+  a day with no predictions between days that have them, and where the points
+  are more than 30 minutes apart (normally 6) no height is shown and the curve
+  breaks, instead of a straight line drawn across. If the clock is set back to
+  before the last fetch, it asks again. Station time comes from the data
   (`localTime` minus `timestamp`), so clock changes need no zone rules on the
   device. Times are the station's local time
   ([0015](0015-backend-times-in-station-local-zone.md)).
@@ -75,7 +84,8 @@ buttons, so every state must be recoverable from a phone or by unplugging it.
   limits on connecting, handshaking and waiting for data). The screen and page
   don't update meanwhile. Fetching only starts from `loop()`, never while
   answering the phone, and a client that reports itself closed after 10 s
-  without data keeps a dropped Wi-Fi link from hanging it.
+  without data keeps a dropped Wi-Fi link from hanging it. Secure requests run
+  on the loop's stack, so it is 16 KB instead of the default 8.
 - **HTTPS certificates are not checked**, as on the LED device: the data is
   public. Both devices should be improved together later.
 - **Arduino core 2.0.17 scan bug, carried over from the spike.** The app found

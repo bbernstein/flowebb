@@ -1,6 +1,6 @@
 # ESP32-S3 Tide Tracker
 
-This project builds two devices: the tide LED device (this page up to "LED Indicators") and a round-LCD tide gauge (see [Tide gauge](#tide-gauge-round-lcd)).
+This project builds two devices: a tide LED device and a tide gauge with a round LCD. This page is about the LED device, except the [Tide gauge](#tide-gauge-round-lcd) section.
 
 An ESP32-S3 based tide tracking device that displays tide status using a NeoPixel LED. The LED color and animation indicate the current tide state (rising/falling) and time until the next tide extreme.
 
@@ -104,6 +104,14 @@ round 240x240 LCD). It shows a tide chart and the moon, and you choose its
 station on a settings page served by the device. Its code is in `src/gauge/`.
 See [ADR 0046](../docs/decisions/0046-gauge-round-display-firmware.md).
 
+**This firmware has not been tested on the board yet.** It has only been built,
+and its logic and settings page tested, on a Mac. Two questions are open until
+then:
+
+- Does a quick unplug count as a power-up? Only a power-on reset counts towards
+  the three quick restarts below, and the board may report a brownout instead.
+- Does opening the serial port count as a quick restart?
+
 ### Build and flash
 
 ```bash
@@ -139,8 +147,10 @@ between them (10 s, 30 s, 1 min or 5 min). Saving takes effect at once and is
 kept across restarts. There is no default station: until one is saved the
 screen keeps asking for one.
 
-After each power-up the screen shows the settings QR code for 20 seconds, so the
-page can always be reached again.
+After each power-up, once it has joined Wi-Fi, the screen shows the settings QR
+code for 20 seconds, unless a station was saved since power-up. So the page can
+always be reached again. The page doesn't answer in the first 10 seconds after
+power-up; it loads once they are over.
 
 ### Resetting Wi-Fi
 
@@ -157,10 +167,14 @@ This keeps the station and screen choices. Any of these opens pairing again:
 - Fetching tides pauses the screen and the page, normally for a few seconds and
   up to about 40 in the worst case.
 - The tide screen's time turns amber if the tides are over 24 hours old. The tide
-  screen is skipped when there is no tide data, and the moon keeps working.
+  screen is skipped when no tide is known for the present moment, for example
+  because the data has a hole there. The moon keeps working.
+- Every 10 minutes it logs its uptime, free heap and lowest free heap, to check
+  a long run for restarts and falling memory.
 - Serial monitor (115200 baud): send `w` while pairing to check the Wi-Fi scan
   (it prints a count, not network names); `1` or `2` shows the tide or moon with
-  made-up data, `0` goes back to the real screens.
+  made-up data, and `0` goes back to the real screens. Made-up data also ends by
+  itself after 60 seconds.
 
 ### Screenshots
 
