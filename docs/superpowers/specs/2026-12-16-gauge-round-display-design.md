@@ -1,6 +1,6 @@
 # Tide gauge: round display, Wi-Fi setup and settings page
 
-Status: draft, waiting for the owner's approval. Firmware only: no backend,
+Status: approved by the owner 2026-12-16. Firmware only: no backend,
 schema, web or infra change.
 
 Design sources (owner's claude.ai pages):
