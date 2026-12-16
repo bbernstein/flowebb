@@ -1,5 +1,7 @@
 # ESP32-S3 Tide Tracker
 
+This project builds two devices: the tide LED device (this page up to "LED Indicators") and a round-LCD tide gauge (see [Tide gauge](#tide-gauge-round-lcd)).
+
 An ESP32-S3 based tide tracking device that displays tide status using a NeoPixel LED. The LED color and animation indicate the current tide state (rising/falling) and time until the next tide extreme.
 
 ## Features
@@ -46,7 +48,7 @@ An ESP32-S3 based tide tracking device that displays tide status using a NeoPixe
    - `TIDE_STATION_ID` with your nearest NOAA tide station ID
    - Time zone settings (`GMT_OFFSET_SEC` and `DAYLIGHT_OFFSET_SEC`)
 
-4. Build and upload using PlatformIO:
+4. Build and upload the LED device using PlatformIO (this is the default build; the gauge needs `-e gauge`):
    ```bash
    pio run -t upload
    ```
@@ -94,6 +96,89 @@ To modify or extend this project:
    - Verify TIDE_STATION_ID is correct
    - Check API endpoint configuration
    - Monitor serial output for API responses
+
+## Tide gauge (round LCD)
+
+A second build in this project, for the Waveshare ESP32-S3-LCD-1.28 (non-touch,
+round 240x240 LCD). It shows a tide chart and the moon, and you choose its
+station on a settings page served by the device. Its code is in `src/gauge/`.
+See [ADR 0046](../docs/decisions/0046-gauge-round-display-firmware.md).
+
+### Build and flash
+
+```bash
+pio run -e gauge
+pio run -e gauge -t upload --upload-port <WCH port>
+```
+
+Always pass `-e gauge`. A bare `pio run -t upload` builds and flashes the LED
+device, because that is the default build. If both devices are plugged in, check
+which port is which (`pio device list`) before uploading. Use the WCH port
+(`/dev/cu.wchusbserial...` on a Mac): Apple's `cu.usbmodem...` driver failed on
+esptool writes with an earlier board.
+
+The gauge does not use `wifi_credentials.h`. Wi-Fi is set up from the phone.
+
+### First use
+
+1. Install Espressif's free "ESP BLE Provisioning" app on the phone.
+2. The screen shows a QR code, a name like `PROV_XXXXXX` and an 8-digit PIN. In
+   the app, scan the code. If scanning fails, pick the `PROV_` device by name
+   and type the PIN. The PIN is new at every boot.
+3. Pick a 2.4 GHz Wi-Fi network (the chip has no 5 GHz) and enter its password.
+4. The screen then says "Choose your station" with a QR code for the settings
+   page and its address. Open it on a phone on the same Wi-Fi.
+
+### Settings page
+
+The page is at `http://<address on the screen>/`, or
+`http://flowebb-xxxxxx.local/` where `xxxxxx` matches the `PROV_` name. It has
+no password, so anyone on the same Wi-Fi can open it. Search for a station by
+name, state or ID, choose the screens (tide chart, moon), and how often to change
+between them (10 s, 30 s, 1 min or 5 min). Saving takes effect at once and is
+kept across restarts. There is no default station: until one is saved the
+screen keeps asking for one.
+
+After each power-up the screen shows the settings QR code for 20 seconds, so the
+page can always be reached again.
+
+### Resetting Wi-Fi
+
+This keeps the station and screen choices. Any of these opens pairing again:
+
+- The "Set up Wi-Fi again" button on the settings page.
+- Unplug the device within 10 seconds of power-up, three times in a row. Use this
+  when the router or password changed and the page can't be reached. The screen
+  says "Can't join Wi-Fi" and repeats this.
+- On the bench, hold BOOT (GPIO0) for 3 seconds.
+
+### While it runs
+
+- Fetching tides pauses the screen and the page, normally for a few seconds and
+  up to about 40 in the worst case.
+- The tide screen's time turns amber if the tides are over 24 hours old. The tide
+  screen is skipped when there is no tide data, and the moon keeps working.
+- Serial monitor (115200 baud): send `w` while pairing to check the Wi-Fi scan
+  (it prints a count, not network names); `1` or `2` shows the tide or moon with
+  made-up data, `0` goes back to the real screens.
+
+### Screenshots
+
+```bash
+~/.platformio/penv/bin/python tools/gauge_screenshot.py <port> out.png [WAIT_S [KEY]]
+```
+
+Saves what the LCD shows as a PNG. Opening the port restarts the board, so it
+waits first (use about 40 seconds to see the real screens). A restart may count
+as unplugging: three in a row within 10 seconds of starting clear the saved
+Wi-Fi. A capture of the pairing screen always shows PIN 00000000, never the real
+one.
+
+### Tests
+
+`pio test -e native` covers the logic in `src/gauge/core/`, and
+`node --test test/web/search.test.mjs` covers the page's search. Neither needs a
+board.
 
 ## Contributing
 

@@ -1,6 +1,11 @@
-# firmware/: ESP32-S3 tide LED device
+# firmware/: ESP32-S3 tide devices
 
 Read the root `CLAUDE.md` first. Run every command below from `firmware/`.
+
+Two builds share this project: the tide LED device (`esp32-s3-devkitm-1`, the
+default) and the tide gauge (`gauge`), a round-LCD device in `src/gauge/`
+([0046](../docs/decisions/0046-gauge-round-display-firmware.md)). Unless a
+section says "gauge", it is about the LED device.
 
 ## Stack
 
@@ -23,6 +28,11 @@ Read the root `CLAUDE.md` first. Run every command below from `firmware/`.
 | `src/models/`, `src/storage/`, `src/utils/` | tide data model, Preferences storage, helpers |
 | `src/config/config.h` | station ID, location, timing, LED settings (committed) |
 | `src/config/wifi_credentials.h.template` | template for Wi-Fi credentials and `TIDE_API_ENDPOINT` |
+| `src/gauge/` | the tide gauge: its own `main.cpp`, Wi-Fi setup (`WifiSetup.*`), settings server and flash storage, tide client |
+| `src/gauge/core/` | gauge logic with no Arduino or LovyanGFX includes, tested on the Mac: `chooseView`, request reader, settings and tide parsing, moon and moon picture, chart maths |
+| `src/gauge/screens/` | what each screen draws (tide, moon, system messages) |
+| `src/gauge/web/` | the settings page and its search code, embedded in the firmware |
+| `tools/gauge_screenshot.py` | saves what the gauge LCD shows as a PNG |
 | `test/native/` | host-side Unity tests for hardware-independent logic (`pio test -e native`) |
 
 ## Commands
@@ -35,11 +45,17 @@ pio run                  # build
 pio run -t upload        # flash a connected device
 pio device monitor       # serial monitor (115200 baud)
 pio test -e native       # host-side unit tests in test/native/ (no device needed)
+
+# Tide gauge. Always pass -e gauge: a bare `pio run -t upload` builds the LED device.
+pio run -e gauge
+pio run -e gauge -t upload --upload-port <WCH port>   # check the port first
+node --test test/web/search.test.mjs                  # settings page search
 ```
 
 `pio run` builds only the ESP32 env (`default_envs`). The `native` env compiles
 just the pure sources listed in its `build_src_filter` (today
-`src/display/TideInterval.cpp` and `src/models/TideExtreme.cpp`; header-only
+`src/display/TideInterval.cpp`, `src/models/TideExtreme.cpp` and everything in
+`src/gauge/core/`; header-only
 `src/services/ClockSync.h` and `src/services/FetchBackoff.h` need no entry).
 Code in that list must not include `Arduino.h`; put the testable logic there
 and keep the Arduino glue thin. See
@@ -59,7 +75,20 @@ not build the ESP32 image, so run `pio run` yourself before reporting.
 - New logic needs unit tests. Put hardware-independent logic where `pio test`
   can cover it. If something can only be verified on hardware, say so in your
   report.
-- Keep memory and power in mind: Wi-Fi off between updates, and no blocking
+- Gauge: it reads the same `tides` fields, and also `predictions { timestamp localTime height }`,
+  `extremes { localTime }` and `stations { id name state latitude timeZoneOffset }`
+  from `stations(lat: 0, lon: 0, limit: 5000)`. It relies on `limit: 5000`
+  returning every station. Do not break these either
+  ([0026](../docs/decisions/0026-device-graphql-contract.md)).
+- Gauge: `src/gauge/core/` must not include `Arduino.h` or LovyanGFX. Gauge
+  code must compile as C++11 (the device build), though native tests are C++17.
+  Never log or print the pairing PIN, Wi-Fi name or Wi-Fi password. Nothing in
+  `src/gauge/` may change the LED device, and the LED device must not read `gauge/`.
+- Gauge: the settings server's request reader relies on protected members of
+  Arduino core 2.0.17 and the Wi-Fi scan fix relies on that core's internals.
+  Do not change the `espressif32@6.9.0` pin without checking both.
+- Keep memory and power in mind: Wi-Fi off between updates (this applies to the
+  LED device; the gauge keeps Wi-Fi on for its settings page), and no blocking
   waits beyond `WIFI_TIMEOUT`. Any return to deep sleep must keep the GPIO0
   programming-mode guard ([0027](../docs/decisions/0027-deep-sleep-programming-guard.md)).
 - Arduino_JSON pitfalls (#26, ADR 0039): never assign a temporary `JSONVar`
@@ -85,6 +114,7 @@ Key decisions:
 - [0031: The LED color tracks tide level, red at low water and green at high, with a faint blue wave](../docs/decisions/0031-led-color-semantics.md)
 - [0027: Deep sleep must keep a programming-mode escape (GPIO0)](../docs/decisions/0027-deep-sleep-programming-guard.md)
 - [0022: Firmware is split into config, models, services, storage, display and utils](../docs/decisions/0022-firmware-module-layout.md)
+- [0046: The tide gauge is a second build in firmware/, set up over Bluetooth and a settings page on the device](../docs/decisions/0046-gauge-round-display-firmware.md)
 - [0037: Firmware logic is unit-tested on the host through a native PlatformIO env](../docs/decisions/0037-firmware-host-unit-tests.md)
 - [0032: Battery power: 2xAA through a boost converter, sized by duty cycle](../docs/decisions/0032-battery-power-budget.md)
 - [0039: Firmware backs off failed fetches and rejects bad cached data](../docs/decisions/0039-firmware-fetch-backoff-and-cache-validation.md)

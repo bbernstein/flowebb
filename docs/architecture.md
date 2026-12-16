@@ -8,6 +8,7 @@
 | Web app | `web/` | Static Next.js export in S3, served by CloudFront |
 | Landing page | `www/` | Static HTML in S3, own CloudFront distribution, `www.flowebb.com` (apex redirects) |
 | Tide LED device | `firmware/` | ESP32-S3 with one NeoPixel LED |
+| Tide gauge | `firmware/src/gauge/` | ESP32-S3-LCD-1.28 with a round LCD, a second build in `firmware/` (`env:gauge`) |
 | Infrastructure | `infra/` | Terraform, with remote state in S3 (`flowebb-terraform-state-bucket`) and lock table `terraform-state-lock` |
 | CI/CD | `.github/workflows/` | GitHub Actions (`verify.yml` on PRs; `deploy-*.yml` on push to `main` or manual dispatch) |
 | Future clients | `apps/ios/`, `apps/watchos/` | not created yet (see `adding-a-platform.md`) |
@@ -32,6 +33,12 @@ Go Lambda (backend/)  ── GraphQL at api.flowebb.com/graphql
         │
         └──────────────► ESP32 device (firmware/): wakes, polls the same
                           endpoint over Wi-Fi, sets LED color, deep-sleeps
+        │
+        └──────────────► Tide gauge (firmware/src/gauge/): stays on Wi-Fi, asks
+                          for tides and shows the chart and moon on a round
+                          LCD; also serves a settings page (station, screens)
+                          to a phone on the same Wi-Fi, and passes the station
+                          list through from the API (ADR 0046)
 ```
 
 The API exposes two queries: `stations(lat, lon, limit)` and

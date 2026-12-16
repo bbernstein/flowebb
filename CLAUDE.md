@@ -2,8 +2,8 @@
 
 FlowEbb is a tide-tracking platform. A Go GraphQL API on AWS Lambda serves NOAA
 tide predictions and stations at `https://api.flowebb.com/graphql`. A Next.js
-static site and an ESP32 LED device consume it. Terraform manages all AWS
-resources. See `docs/architecture.md` for components and data flow.
+static site and ESP32 devices (an LED device and a round-LCD tide gauge)
+consume it. Terraform manages all AWS resources. See `docs/architecture.md` for components and data flow.
 
 ## Never commit secrets or private data
 
@@ -35,7 +35,7 @@ file is tracked. `gitleaks` runs in CI on every PR. Neither replaces judgment.
 | Marketing landing page, SEO, `www.flowebb.com` | `www/` | Static HTML/CSS, html-validate, S3 + CloudFront | `www/CLAUDE.md` |
 | API, GraphQL schema, tide/station data, NOAA client, caching, Lambda code | `backend/` | Go 1.25, gqlgen, AWS Lambda (arm64), DynamoDB, S3 | `backend/CLAUDE.md` |
 | AWS resources, DNS, CloudFront, IAM, Lambda config, CI deploy roles | `infra/` | Terraform 1.5 | `infra/CLAUDE.md` |
-| ESP32 device, LED behavior, Wi-Fi, on-device tide logic | `firmware/` | ESP32-S3, PlatformIO/Arduino, NeoPixel | `firmware/CLAUDE.md` |
+| ESP32 devices (LED device, round-LCD tide gauge), Wi-Fi, on-device tide logic | `firmware/` | ESP32-S3, PlatformIO/Arduino, NeoPixel, LovyanGFX | `firmware/CLAUDE.md` |
 | CI workflows, repo rules, docs | `.github/`, `scripts/`, `docs/` | GitHub Actions, bash | this file |
 | Future: iPhone, Apple Watch | `apps/ios/`, `apps/watchos/` (not created yet) | Swift | see `docs/adding-a-platform.md` |
 
@@ -99,7 +99,7 @@ Run each from its platform directory. Full details are in each platform's
 | `web/` | `npm ci` | `npm run lint` | `npm test` | `npm run dev` (port 3000), `npm run build` |
 | `www/` | `npm ci` | `npm run lint` | `npm test` | none (static files in `www/site/`) |
 | `infra/terraform/` | `tflint --init` | `terraform fmt -check -recursive`, `tflint --recursive` | `terraform plan` from `environments/prod/` (read-only) | apply only via `deploy-infra.yml` |
-| `firmware/` | `cp src/config/wifi_credentials.h.template src/config/wifi_credentials.h` | none yet | `pio test -e native` (host tests) | `pio run`, `pio run -t upload`, `pio device monitor` |
+| `firmware/` | `cp src/config/wifi_credentials.h.template src/config/wifi_credentials.h` | none yet | `pio test -e native` (host tests), `node --test test/web/search.test.mjs` | `pio run` (LED device), `pio run -e gauge` (tide gauge), `pio run -t upload`, `pio device monitor` |
 | repo root | | | `bash scripts/check-repo-rules.test.sh` | `bash scripts/check-repo-rules.sh` |
 
 CI is `.github/workflows/verify.yml`. It runs path-filtered jobs per

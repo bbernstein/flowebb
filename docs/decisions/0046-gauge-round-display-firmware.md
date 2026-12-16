@@ -1,0 +1,127 @@
+# 0046: The tide gauge is a second build in firmware/, set up over Bluetooth and a settings page on the device
+
+**Status:** Accepted
+
+**Date:** 2026-12-16
+
+## Context
+
+The tide gauge is a walnut device with an LED column and a round window. The
+owner has the Waveshare ESP32-S3-LCD-1.28 (non-touch, round 240x240 LCD) and
+wants its part built now: show the tide chart and the moon, and let the owner
+pick the station without a computer. The walnut frame covers the board's
+buttons, so every state must be recoverable from a phone or by unplugging it.
+
+## Decision
+
+- **A second PlatformIO env in `firmware/`.** `env:gauge` builds `src/gauge/`
+  with its own `main()`. The LED device's env builds everything except
+  `gauge/`. `default_envs` stays the LED device, so a bare `pio run` or
+  `pio run -t upload` never builds the gauge. The two share tested code such as
+  `FetchBackoff`. Logic that needs no hardware is in `src/gauge/core/` and runs
+  in `pio test -e native` (see [0037](0037-firmware-host-unit-tests.md)).
+- **Settings page served by the device.** Plain HTTP on port 80, no password,
+  built into the firmware. The owner picks the station, the screens and how
+  often they change. Saving writes flash and takes effect without a restart.
+  Anyone on the same Wi-Fi can open it, and the risk accepted is someone at
+  home changing the station. Changing requests must carry `X-FlowEbb: 1`, so
+  another website open on the phone can't change the device. The phone can't
+  call the API itself (the API only answers browser requests from the FlowEbb
+  site), so the device passes the station list through.
+- **Own request reader.** The Arduino `WebServer` keeps every header and the
+  whole body before any handler runs, so one huge request could use all memory.
+  `LimitedServer` in `SettingsServer.cpp` replaces its reading with
+  `HttpRequestReader`: 4 KB for the request line and headers, 2 KB for the
+  body, and a 413 or 400 otherwise. It uses protected members of the library,
+  so it is only known to work with Arduino core 2.0.17, which
+  `platformio.ini` pins through `espressif32@6.9.0`.
+- **Wi-Fi setup with Espressif's stock "ESP BLE Provisioning" app.** Safari on
+  iPhone has no Web Bluetooth, and our own app is a lot to build. The app sends
+  the password encrypted, using an 8-digit PIN that is random at each boot and
+  never logged. The device is named `PROV_XXXXXX`, because the app lists
+  devices by that prefix.
+- **Wi-Fi always on.** The page must be reachable, and the gauge is USB
+  powered. This differs from the "Wi-Fi off between updates" rule in
+  `firmware/CLAUDE.md`, which still holds for the LED device. A battery gauge
+  will need to revisit it.
+- **Three quick restarts clear the Wi-Fi.** Starting the device three times in
+  a row, each unplugged within 10 seconds, clears the saved Wi-Fi and opens
+  pairing. It counts only power-on resets, and the count is cleared 10 seconds
+  after any start. The station and screens are kept. This covers a changed
+  router or password, when the page can't be reached. The page has a "Set up
+  Wi-Fi again" button, and on the bench holding BOOT for 3 seconds does the
+  same.
+- **Settings QR code first.** For 20 seconds after the first join of each
+  power-up, the screen shows a QR code for the settings page, so the page can
+  always be reached again by unplugging the device. It comes before "Getting the
+  time", so a slow time server can't hide it. There is no default station: until
+  one is saved the screen says "Choose your station", because a wrong default
+  looks like a working device.
+- **Moon computed on the device.** `core/Moon.cpp` ports the position,
+  distance and illumination parts of `web/src/utils/moon.ts`
+  ([0045](0045-tide-chart-moon-row.md)), so the device and website agree, and
+  the moon works when the internet doesn't. A moon feed from the API would be a
+  schema change.
+- **Tide data.** Asks for 13 hours back to 49 hours ahead. Asks again after 12
+  hours, when the station changes, or when under 13 hours remain ahead, but
+  never more than every 15 minutes after a short answer. Failures use
+  `FetchBackoff` and never restart the device. An answer with no highs or lows
+  and every height 0 counts as missing data. Station time comes from the data
+  (`localTime` minus `timestamp`), so clock changes need no zone rules on the
+  device. Times are the station's local time
+  ([0015](0015-backend-times-in-station-local-zone.md)).
+- **The loop waits while the device talks to the API.** Fetching tides blocks
+  `loop()`, normally for seconds and up to about 40 in the worst case (10 s
+  limits on connecting, handshaking and waiting for data). The screen and page
+  don't update meanwhile. Fetching only starts from `loop()`, never while
+  answering the phone, and a client that reports itself closed after 10 s
+  without data keeps a dropped Wi-Fi link from hanging it.
+- **HTTPS certificates are not checked**, as on the LED device: the data is
+  public. Both devices should be improved together later.
+- **Arduino core 2.0.17 scan bug, carried over from the spike.** The app found
+  no networks. The core's Wi-Fi event task reads each finished scan, which
+  empties the list before the setup code reads it. In the spike, on the first
+  scan after boot, the radio found 5 networks and setup saw 0, 4 boots out of
+  4. Wrapping the call out with the linker flag
+  `-Wl,--wrap=_ZN13WiFiScanClass9_scanDoneEv` (`platformio.ini`; the
+  replacement is in `WifiSetup.cpp`) fixed it: the first scan then worked on 6
+  boots out of 6. Any firmware that uses Bluetooth setup on this core needs the
+  same fix. The flag stops working if the core changes, so the core stays pinned.
+
+## Alternatives rejected
+
+- **Pick the station on flowebb.com and send it to the device.** Has the map and
+  "near me", but needs website work as well as a device page. Could be added on
+  top of the page. There is no "near me" on the page, because browsers only
+  allow location on HTTPS pages.
+- **Our own phone app.** The smoothest, but a whole app to build and maintain.
+- **A separate project for the gauge.** It would copy shared code and tests.
+- **A moon field in the API.** A schema change, and a moon that stops with the
+  internet.
+- **A password on the settings page.** Not worth the setup for the risk above.
+
+## Platforms
+
+firmware. No backend, schema, web or infra change. The device reads more API
+fields, listed in [0026](0026-device-graphql-contract.md).
+
+## Consequences
+
+- **Not yet tested on the board with this firmware.** The spike
+  (`firmware/spikes/lcd128/`, removed in the same change) was proven on the
+  board on 2026-12-16: flashing over the WCH port, 2 MB PSRAM, Bluetooth setup
+  after the scan fix, and a live chart that matched the API. This firmware has
+  only been built and tested on the Mac so far. Its board results will be added
+  here after Task 10 of the plan.
+- Open questions for the board: whether a quick unplug reports a power-on or a
+  brownout reset (only power-on counts), and whether opening the serial port
+  counts as a quick restart.
+- Anyone on the same Wi-Fi can change the station and clear the Wi-Fi.
+- The gauge relies on `stations(limit: 5000)` returning every station
+  (3,462 on 2026-12-16).
+
+## Source
+
+Design in `docs/superpowers/specs/2026-12-16-gauge-round-display-design.md` and
+the plan beside it. The spike's results were in `firmware/spikes/lcd128/README.md`
+until it was removed.
