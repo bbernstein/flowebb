@@ -1,6 +1,6 @@
 # 0020: NOAA failures become typed errors, and must not pass as empty data
 
-**Status:** Accepted
+**Status:** Accepted (amended by [0050](0050-failed-noaa-requests-not-cached.md))
 
 **Date:** 2025-01-11
 

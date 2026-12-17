@@ -99,4 +99,5 @@ Key decisions:
 - [0008: Use NOAA's predictions, not our own harmonic tide calculation](../docs/decisions/0008-noaa-predictions-not-harmonic-calculation.md)
 - [0020: NOAA failures become typed errors, and must not pass as empty data](../docs/decisions/0020-noaa-errors-typed-and-502.md)
 - [0028: Backend tests: 80% coverage without generated code, injected dependencies, no real NOAA or AWS](../docs/decisions/0028-backend-testing-and-coverage.md) (threshold raised to 90% by 0046)
+- [0050: Days from a failed NOAA request are not cached, and are filled from highs and lows](../docs/decisions/0050-failed-noaa-requests-not-cached.md)
 - [0046: Backend coverage threshold is 90%, in CI and locally](../docs/decisions/0046-backend-coverage-90.md)

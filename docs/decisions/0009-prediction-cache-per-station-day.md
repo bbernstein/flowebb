@@ -1,6 +1,6 @@
 # 0009: Cache predictions per station-day in DynamoDB behind an in-memory LRU
 
-**Status:** Accepted
+**Status:** Accepted (amended by [0050](0050-failed-noaa-requests-not-cached.md))
 
 **Date:** 2024-12-20
 
