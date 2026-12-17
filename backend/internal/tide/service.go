@@ -11,6 +11,7 @@ import (
 	"github.com/bbernstein/flowebb/backend/pkg/http/client"
 	"github.com/rs/zerolog/log"
 	"math"
+	"net/http"
 	"sort"
 	"strconv"
 	"time"
@@ -152,6 +153,7 @@ func (s *Service) GetCurrentTideForStation(ctx context.Context, stationID string
 	}
 
 	allPredictions, allExtremes := combineRecords(records)
+	allPredictions = fillMissingDays(allPredictions, allExtremes, queryStart, queryEnd, location)
 
 	// Filter to requested time range
 	startTimestamp := startTime.Unix() * 1000
@@ -175,6 +177,7 @@ func (s *Service) GetCurrentTideForStation(ctx context.Context, stationID string
 			return nil, fmt.Errorf("getting predictions for now: %w", err)
 		}
 		currentPredictions, currentExtremes = combineRecords(nowRecords)
+		currentPredictions = fillMissingDays(currentPredictions, currentExtremes, nowStart, nowEnd, location)
 	}
 	currentLevel, currentType := currentTide(currentPredictions, currentExtremes, nowLocal)
 
@@ -245,6 +248,9 @@ func (s *Service) fetchNoaaPredictions(ctx context.Context, stationID, startDate
 	if noaaResp.Error != nil {
 		return nil, NewNoaaAPIError(noaaResp.Error.Message, nil)
 	}
+	if resp.StatusCode >= http.StatusBadRequest {
+		return nil, NewNoaaAPIError(fmt.Sprintf("HTTP status %d for predictions", resp.StatusCode), nil)
+	}
 
 	predictions := make([]models.TidePrediction, len(noaaResp.Predictions))
 	for i, p := range noaaResp.Predictions {
@@ -287,6 +293,9 @@ func (s *Service) fetchNoaaExtremes(ctx context.Context, stationID, startDate, e
 
 	if noaaResp.Error != nil {
 		return nil, NewNoaaAPIError(noaaResp.Error.Message, nil)
+	}
+	if resp.StatusCode >= http.StatusBadRequest {
+		return nil, NewNoaaAPIError(fmt.Sprintf("HTTP status %d for extremes", resp.StatusCode), nil)
 	}
 
 	extremes := make([]models.TideExtreme, len(noaaResp.Predictions))
@@ -383,6 +392,11 @@ func interpolateExtremes(extremes []models.TideExtreme, timestamp int64) float64
 		h01*e2.Height + h11*m2*float64(e2.Timestamp-e1.Timestamp)
 }
 
+// getPredictionsForDateRange returns one record per local day from startDate
+// to endDate, from the cache or NOAA. Days fetched while a NOAA request failed
+// are returned but not cached, and may lack predictions or extremes. If the
+// first day lacks predictions for that reason, a record with only the extremes
+// of the day before startDate comes first, to interpolate from.
 func (s *Service) getPredictionsForDateRange(ctx context.Context, station *models.Station, startDate, endDate time.Time, location *time.Location) ([]*models.TidePredictionRecord, error) {
 	// Get list of dates in the range
 	var dates []time.Time
@@ -450,18 +464,30 @@ func (s *Service) getPredictionsForDateRange(ctx context.Context, station *model
 	startStr := noaaGMTBound(minDate)
 	endStr := noaaGMTBound(maxDate.AddDate(0, 0, 1).Add(-time.Minute))
 
+	// NOAA has no 6-minute predictions for subordinate (type S) stations and
+	// answers with an error, so for them a predictions error is not a failure.
+	subordinate := station.StationType != nil && *station.StationType == "S"
+
 	predictions, err := s.fetchNoaaPredictions(ctx, station.ID, startStr, endStr, location)
+	complete := err == nil || subordinate
+	var dayBefore *time.Time
 	if err != nil {
 		// don't return error, we can interpolate from extremes instead
 		log.Warn().Err(err).
 			Str("station-id", station.ID).
 			Msg("Error fetching predictions from NOAA")
-		//return nil, err
+	}
+	if !complete && minDate.Equal(startDate) {
+		// No loaded day precedes the first one, so also get the extremes
+		// that come before its first high or low.
+		d := startDate.AddDate(0, 0, -1)
+		dayBefore = &d
+		startStr = noaaGMTBound(d)
 	}
 
 	extremes, err := s.fetchNoaaExtremes(ctx, station.ID, startStr, endStr, location)
 	if err != nil {
-		// it's possible there were no extremes for the station
+		complete = false
 		log.Warn().Err(err).
 			Str("station-id", station.ID).
 			Msg("Error fetching extremes from NOAA")
@@ -505,23 +531,35 @@ func (s *Service) getPredictionsForDateRange(ctx context.Context, station *model
 		newRecords = append(newRecords, record)
 	}
 
-	// Save new records to cache asynchronously
-	go func(records []*models.TidePredictionRecord) {
-		recordsToSave := make([]models.TidePredictionRecord, len(records))
-		for i, r := range records {
-			recordsToSave[i] = *r
-		}
+	// Save new records to cache asynchronously. Days from a failed request are
+	// not saved, so the next request asks NOAA again (#55).
+	if complete {
+		go func(records []*models.TidePredictionRecord) {
+			recordsToSave := make([]models.TidePredictionRecord, len(records))
+			for i, r := range records {
+				recordsToSave[i] = *r
+			}
 
-		if err := s.PredictionCache.SavePredictionsBatch(context.Background(), recordsToSave); err != nil {
-			log.Error().Err(err).
-				Str("station_id", station.ID).
-				Int("record_count", len(records)).
-				Msg("Error saving predictions to cache")
-		}
-	}(newRecords)
+			if err := s.PredictionCache.SavePredictionsBatch(context.Background(), recordsToSave); err != nil {
+				log.Error().Err(err).
+					Str("station_id", station.ID).
+					Int("record_count", len(records)).
+					Msg("Error saving predictions to cache")
+			}
+		}(newRecords)
+	}
 
 	// Combine cached and new records
 	allRecords := append(cachedRecords, newRecords...)
+	if dayBefore != nil {
+		dateStr := dayBefore.Format("2006-01-02")
+		allRecords = append(allRecords, &models.TidePredictionRecord{
+			StationID:   station.ID,
+			Date:        dateStr,
+			StationType: *station.StationType,
+			Extremes:    extremesByDay[dateStr],
+		})
+	}
 
 	// Sort records by date
 	sort.Slice(allRecords, func(i, j int) bool {
@@ -547,6 +585,37 @@ func combineRecords(records []*models.TidePredictionRecord) ([]models.TidePredic
 		return extremes[i].Timestamp < extremes[j].Timestamp
 	})
 	return predictions, extremes
+}
+
+// fillMissingDays adds 6-minute samples interpolated from the extremes for
+// each local day from firstDay to lastDay (local midnights) that has no
+// predictions, so that such a day is not a hole. It returns the predictions
+// unchanged when there are none at all, because the callers then interpolate
+// the extremes directly, or when there are no extremes.
+func fillMissingDays(predictions []models.TidePrediction, extremes []models.TideExtreme, firstDay, lastDay time.Time, location *time.Location) []models.TidePrediction {
+	if len(predictions) == 0 || len(extremes) == 0 {
+		return predictions
+	}
+	filled := predictions
+	for day := firstDay; !day.After(lastDay); day = day.AddDate(0, 0, 1) {
+		start := day.UnixMilli()
+		end := day.AddDate(0, 0, 1).UnixMilli()
+		idx := findNearestIndex(predictions, start)
+		if idx < len(predictions) && predictions[idx].Timestamp < end {
+			continue
+		}
+		for t := start; t < end; t += (6 * time.Minute).Milliseconds() {
+			filled = append(filled, models.TidePrediction{
+				Timestamp: t,
+				LocalTime: formatLocalTime(t, location),
+				Height:    interpolateExtremes(extremes, t),
+			})
+		}
+	}
+	sort.Slice(filled, func(i, j int) bool {
+		return filled[i].Timestamp < filled[j].Timestamp
+	})
+	return filled
 }
 
 // currentTide returns the level and direction at timestamp. It uses the

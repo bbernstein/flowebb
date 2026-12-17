@@ -23,19 +23,20 @@ Each record is listed once, under the platform it mainly constrains. Its
 
 - [0002: Cache the full NOAA station list as one S3 object](0002-station-list-cached-as-one-s3-object.md). Accepted.
 - [0008: Use NOAA's predictions, not our own harmonic tide calculation](0008-noaa-predictions-not-harmonic-calculation.md). Accepted.
-- [0009: Cache predictions per station-day in DynamoDB behind an in-memory LRU](0009-prediction-cache-per-station-day.md). Accepted.
+- [0009: Cache predictions per station-day in DynamoDB behind an in-memory LRU](0009-prediction-cache-per-station-day.md). Accepted (amended by 0050).
 - [0010: Subordinate stations: interpolate smoothly between NOAA extremes](0010-subordinate-stations-interpolate-extremes.md). Accepted.
 - [0013: Rewrite the backend from Kotlin/Ktor on the JVM to Go](0013-rewrite-backend-in-go.md). Accepted.
 - [0014: Local versus production behavior is set by the SAM template](0014-local-vs-prod-config-from-sam-template.md). Accepted.
 - [0015: The backend handles all tide times in the station's local zone](0015-backend-times-in-station-local-zone.md). Accepted (NOAA request and zone mechanism superseded by 0038).
 - [0018: Cache sizes and TTLs come from CACHE_* environment variables](0018-cache-sizes-and-ttls-from-env.md). Accepted.
-- [0020: NOAA failures become typed errors, and must not pass as empty data](0020-noaa-errors-typed-and-502.md). Accepted.
+- [0020: NOAA failures become typed errors, and must not pass as empty data](0020-noaa-errors-typed-and-502.md). Accepted (amended by 0050).
 - [0025: Serve the API as one GraphQL Lambda built with gqlgen](0025-graphql-api-with-gqlgen.md). Accepted.
 - [0028: Backend tests: 80% coverage without generated code, injected dependencies, no real NOAA or AWS](0028-backend-testing-and-coverage.md). Accepted (threshold amended by 0046).
 - [0038: Backend fetches NOAA in GMT and uses a lat/lon-derived IANA zone](0038-backend-noaa-gmt-and-iana-station-zone.md). Accepted.
 - [0041: The GraphQL server uses gqlgen's built-in parsed-query LRU, not a custom cache](0041-gqlgen-builtin-query-cache.md). Accepted.
 - [0046: Backend coverage threshold is 90%, in CI and locally](0046-backend-coverage-90.md). Accepted.
 - [0048: waterLevel and tideType describe now, whatever window is requested](0048-current-tide-independent-of-window.md). Accepted.
+- [0050: Days from a failed NOAA request are not cached, and are filled from highs and lows](0050-failed-noaa-requests-not-cached.md). Accepted.
 
 ### Web
 
