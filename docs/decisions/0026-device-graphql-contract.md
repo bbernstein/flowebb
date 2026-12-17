@@ -21,6 +21,13 @@ updated rarely, so they cannot follow API changes.
 - Removing or renaming any of these breaks deployed devices. Additive changes
   are safe. The LED logic needs `extremes` to compute progress between the last
   and next extreme ([0031](0031-led-color-semantics.md)).
+- The tide gauge ([0049](0049-gauge-round-display-firmware.md)) is a second
+  client in `firmware/src/gauge/`. It POSTs to the same endpoint and also reads
+  `predictions { timestamp localTime height }` (timestamps in milliseconds),
+  `extremes { localTime }`, and
+  `stations(lat: 0, lon: 0, limit: 5000) { id name state latitude timeZoneOffset }`.
+  It relies on `limit: 5000` returning every station. The same rule applies:
+  do not remove or rename these.
 - The server owns tide prediction. The device does no tide computation.
 
 ## Alternatives rejected

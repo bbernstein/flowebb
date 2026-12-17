@@ -77,6 +77,7 @@ Each record is listed once, under the platform it mainly constrains. Its
 - [0032: Battery power: 2xAA through a boost converter, sized by duty cycle](0032-battery-power-budget.md). Accepted (hardware recommendation).
 - [0037: Firmware logic is unit-tested on the host through a native PlatformIO env](0037-firmware-host-unit-tests.md). Accepted.
 - [0039: Firmware backs off failed fetches and rejects bad cached data](0039-firmware-fetch-backoff-and-cache-validation.md). Accepted.
+- [0049: The tide gauge is a second build in firmware/, set up over Bluetooth and a settings page on the device](0049-gauge-round-display-firmware.md). Accepted (partly verified on the board).
 
 ### Cross-cutting
 

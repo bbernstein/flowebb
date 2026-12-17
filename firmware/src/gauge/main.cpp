@@ -1,0 +1,368 @@
+// FlowEbb tide gauge: round 240x240 LCD (Waveshare ESP32-S3-LCD-1.28).
+#include <Arduino.h>
+#include <WiFi.h>
+#include <esp_system.h>
+#include <esp_timer.h>
+#include <time.h>
+
+#include <cmath>
+#include <cstring>
+#include <vector>
+
+#include "../services/FetchBackoff.h"
+#include "Board.h"
+#include "SettingsServer.h"
+#include "SettingsStore.h"
+#include "TideClient.h"
+#include "WifiSetup.h"
+#include "core/ChartMath.h"
+#include "core/View.h"
+#include "screens/Screen.h"
+#include "screens/SystemScreens.h"
+
+static const int BOOT_BUTTON = 0;
+static const uint32_t HOLD_TO_FORGET_MS = 3000;
+static const uint32_t REDRAW_MS = 1000;
+static const uint32_t DEMO_MS = 60000;
+static const uint32_t HEALTH_LOG_MS = 600000;
+// A nearly full moon closer than NEAR_MOON_KM, so the amber glow can be checked.
+static const int64_t DEMO_MOON_TIME = 1798345600;
+
+// Secure requests run on loop()'s stack, and the station list goes deepest.
+SET_LOOP_TASK_STACK_SIZE(16 * 1024);
+
+static Board lcd;
+static LGFX_Sprite canvas(&lcd);
+
+static GaugeSettings settings;
+static TideSeries tides;
+static FetchBackoffState tideBackoff;
+static bool tideTried = false;             // a request for this station has finished
+static bool stationSavedThisBoot = false;  // the owner just used the page
+
+// The screens picked in settings, in that order. `rotation` indexes this list.
+static const Screen* chosen[MAX_SCREENS];
+static int chosenCount = 0;
+static Rotation rotation;
+
+// Made-up data for checking the layouts; null shows the real thing. It ends by
+// itself, so a gauge is never left showing a made-up tide.
+static const Screen* demo = nullptr;
+static uint32_t demoStartedAt = 0;
+static TideSeries demoTides;
+
+static bool redrawNow = true;
+
+// What is on the LCD: a full-screen state, or one screen when view is Screens.
+struct Frame {
+    View view;
+    const Screen* screen;
+};
+
+static const Screen* findScreen(const char* id) {
+    int count;
+    Screen* const* all = allScreens(count);
+    for (int i = 0; i < count; i++) {
+        if (strcmp(all[i]->info().id, id) == 0) return all[i];
+    }
+    return nullptr;
+}
+
+static void useSettings(const GaugeSettings& s) {
+    settings = s;
+    chosenCount = 0;
+    for (const std::string& id : settings.screens) {
+        const Screen* screen = findScreen(id.c_str());
+        if (screen && chosenCount < MAX_SCREENS) chosen[chosenCount++] = screen;
+    }
+    rotation = Rotation();
+    redrawNow = true;
+}
+
+static GaugeSettings loadSettings() {
+    const std::vector<ScreenInfo> known = screenInfos();
+    return SettingsStore::load(known.data(), (int)known.size());
+}
+
+// The settings page was saved. Changes nothing if flash can't be written.
+static bool applySettings(const GaugeSettings& next) {
+    if (!SettingsStore::save(next)) return false;
+    if (next.station.id != settings.station.id) {
+        // Dropped here, so the old station's tides are never drawn as the new one's.
+        tides = TideSeries();
+        tideBackoff = FetchBackoffState();
+        tideTried = false;
+        stationSavedThisBoot = true;
+    }
+    useSettings(next);
+    return true;
+}
+
+static void forgetWifi();
+
+static void startSettingsServer() {
+    SettingsServer::Hooks hooks;
+    hooks.current = []() { return settings; };
+    hooks.apply = applySettings;
+    hooks.tideStatus = []() { return tideStatus(tides, tideTried, time(nullptr)); };
+    hooks.forget = forgetWifi;
+    SettingsServer::begin(hooks);
+}
+
+// Call only from loop(), never while answering the phone. It blocks, and the
+// station can only change in SettingsServer::loop(), so the answer is always for
+// the station that is chosen when it is stored.
+static void refreshTides(int64_t now) {
+    if (!WifiSetup::online() || !clockSet(now) || !settings.hasStation()) return;
+    if (!needsRefresh(tides, settings.station.id, now) || !shouldAttemptFetch(tideBackoff, millis())) return;
+
+    const int32_t offset = offsetAt(tides, now, settings.station.timeZoneOffset);
+    if (TideClient::fetch(settings.station, now, offset, tides) == ParseResult::Ok) {
+        recordFetchSuccess(tideBackoff);
+    } else {
+        // Unlike the LED device, never restarts: the moon still works.
+        recordFetchFailure(tideBackoff, millis());
+    }
+    tideTried = true;
+    redrawNow = true;
+}
+
+static Frame chooseFrame(int64_t now) {
+    const ScreenContext ctx = {now, tides, settings};
+    bool ready[MAX_SCREENS];
+    bool anyReady = false;
+    for (int i = 0; i < chosenCount; i++) {
+        ready[i] = chosen[i]->ready(ctx);
+        anyReady = anyReady || ready[i];
+    }
+
+    ViewInputs in;
+    in.pairing = WifiSetup::pairing();
+    in.online = WifiSetup::online();
+    in.everOnline = WifiSetup::everOnline();
+    in.clockSet = clockSet(now);
+    in.hasStation = settings.hasStation();
+    in.stationSavedThisBoot = stationSavedThisBoot;
+    in.anyScreenReady = anyReady;
+    in.tideTried = tideTried;
+    in.offlineMs = WifiSetup::offlineMs();
+    in.sinceFirstOnlineMs = WifiSetup::sinceFirstOnlineMs();
+
+    Frame frame = {chooseView(in), nullptr};
+    if (frame.view == View::Screens) {
+        int i = rotate(rotation, ready, chosenCount, millis(), settings.intervalSeconds * 1000u);
+        frame.screen = chosen[i];  // never -1: this view means one is ready
+    }
+    return frame;
+}
+
+static void drawSettingsLink(const char* title) {
+    // Kept for a drop while the code is showing, when the address reads 0.0.0.0.
+    static String ip;
+    if (WifiSetup::online()) ip = WiFi.localIP().toString();
+    SystemScreens::settingsLink(canvas, title, ip.c_str(), WifiSetup::hostName());
+}
+
+static void draw(const Frame& frame, const ScreenContext& ctx, const char* shownPin) {
+    switch (frame.view) {
+        case View::Pairing:
+            SystemScreens::pairing(canvas, WifiSetup::pairingName(), shownPin, WifiSetup::pairState());
+            break;
+        case View::Joining:
+            SystemScreens::message(canvas, "Joining Wi-Fi", "", "");
+            break;
+        case View::CantJoin:
+            SystemScreens::message(canvas, "Can't join Wi-Fi", "To set up again, unplug it", "within 10 s, 3 times");
+            break;
+        case View::ChooseStation:
+            drawSettingsLink("Choose your station");
+            break;
+        case View::GettingTime:
+            SystemScreens::message(canvas, "Getting the time", "", "");
+            break;
+        case View::SettingsReminder:
+            drawSettingsLink("Settings");
+            break;
+        case View::Screens:
+            frame.screen->draw(canvas, ctx);
+            break;
+        case View::LoadingTides:
+            SystemScreens::message(canvas, "Getting tides", "", "");
+            break;
+        case View::NoTides:
+            SystemScreens::message(canvas, "No tide data", "Trying again soon", "");
+            break;
+    }
+}
+
+// Sends the picture over serial so a computer can save it (tools/gauge_screenshot.py).
+static void dumpCanvas() {
+    if (!canvas.getBuffer()) return;
+    Serial.print("\nFRAME\n");
+    Serial.write((const uint8_t*)canvas.getBuffer(), SCREEN * SCREEN * 2);
+    Serial.flush();
+}
+
+static void fillDemoTides(int64_t now) {
+    const double period = 12.42 * 3600;
+    const int32_t offset = settings.station.timeZoneOffset;
+    demoTides = TideSeries();
+    demoTides.fetchedAt = now;
+    for (int64_t t = now - 13 * 3600; t <= now + 13 * 3600; t += 360) {
+        demoTides.points.push_back({t, (float)(2.2 + 2.0 * sin(2 * PI * (double)(t - now) / period + 0.6)), offset});
+    }
+    const std::vector<TidePoint>& p = demoTides.points;
+    for (size_t i = 1; i + 1 < p.size(); i++) {
+        float a = p[i - 1].height, b = p[i].height, c = p[i + 1].height;
+        if ((b > a && b >= c) || (b < a && b <= c)) demoTides.turns.push_back({p[i].time, b, b > a, offset});
+    }
+}
+
+// Null goes back to the real screens.
+static void setDemo(const Screen* screen) {
+    demo = screen;
+    demoStartedAt = millis();
+    redrawNow = true;
+}
+
+// Returns true if a screenshot was asked for.
+static bool readKeys() {
+    bool shot = false;
+    while (Serial.available()) {
+        switch (Serial.read()) {
+            case 's':
+                shot = true;
+                break;
+            case 'w':
+                WifiSetup::printScanCheck();
+                break;
+            case '0':
+                setDemo(nullptr);
+                break;
+            case '1':
+                setDemo(findScreen("tide"));
+                break;
+            case '2':
+                setDemo(findScreen("moon"));
+                break;
+            default:
+                break;
+        }
+    }
+    return shot;
+}
+
+// Does not return.
+static void forgetWifi() {
+    // BOOT can be held during the first 10 seconds, before loop() clears this.
+    SettingsStore::setShortRuns(0);
+    SystemScreens::message(canvas, "Wi-Fi cleared", "Restarting", "for setup");
+    canvas.pushSprite(0, 0);
+    WifiSetup::forgetAndRestart();
+}
+
+static void checkForgetButton() {
+    static bool held = false;
+    static uint32_t pressedAt = 0;
+    if (digitalRead(BOOT_BUTTON) == HIGH) {
+        held = false;
+        return;
+    }
+    if (!held) {
+        held = true;
+        pressedAt = millis();
+    }
+    if (millis() - pressedAt >= HOLD_TO_FORGET_MS) forgetWifi();
+}
+
+// For finding a slow memory leak or an unexpected restart after a long run.
+static void logHealth() {
+    static uint32_t loggedAt = 0;
+    if (millis() - loggedAt < HEALTH_LOG_MS) return;
+    loggedAt = millis();
+    Serial.printf("Up %lu s, free heap %u, lowest free heap %u\n", (unsigned long)(esp_timer_get_time() / 1000000),
+                  (unsigned)ESP.getFreeHeap(), (unsigned)ESP.getMinFreeHeap());
+}
+
+void setup() {
+    Serial.begin(115200);
+    Serial.println("\nFlowEbb tide gauge");
+
+    // First, so that even a very short power-up counts. Saved before anything
+    // can restart, so a forget never repeats.
+    const BootDecision boot = onPowerUp(SettingsStore::shortRuns(), esp_reset_reason() == ESP_RST_POWERON);
+    SettingsStore::setShortRuns(boot.shortRuns);
+
+    pinMode(BOOT_BUTTON, INPUT_PULLUP);
+    lcd.init();
+    lcd.setBrightness(180);
+    canvas.setColorDepth(16);
+    canvas.setPsram(true);
+    if (!canvas.createSprite(SCREEN, SCREEN)) Serial.println("No memory for the screen buffer");
+    if (boot.forgetWifi) forgetWifi();
+    SystemScreens::message(canvas, "FlowEbb", "Starting", "");
+    canvas.pushSprite(0, 0);
+
+    useSettings(loadSettings());
+    WifiSetup::begin();
+}
+
+void loop() {
+    static bool shortRunOver = false, wasOnline = false, serving = false;
+    static Frame shown = {View::Joining, nullptr};
+    static uint32_t drawnAt = 0;
+
+    if (!shortRunOver && millis() >= QUICK_RESTART_MS) {
+        shortRunOver = true;
+        SettingsStore::setShortRuns(0);
+    }
+    checkForgetButton();
+    WifiSetup::loop();
+
+    // Started on each join rather than at boot: the time client waits longer
+    // after each failure, up to minutes, and pairing can take that long.
+    if (WifiSetup::online() && !wasOnline) configTime(0, 0, "pool.ntp.org");
+    wasOnline = WifiSetup::online();
+
+    if (WifiSetup::online() && !serving) {
+        serving = true;
+        startSettingsServer();
+    }
+    // Answering the phone and fetching tides can both block for longer than a
+    // quick restart lasts. Neither starts until the count is cleared, or
+    // unplugging during one would count as a quick restart. The phone just waits.
+    if (shortRunOver) SettingsServer::loop();
+    logHealth();
+
+    const bool shot = readKeys();
+    if (demo && millis() - demoStartedAt >= DEMO_MS) setDemo(nullptr);
+    const int64_t now = time(nullptr);
+
+    Frame frame = chooseFrame(now);
+    if (demo) {
+        frame = {View::Screens, demo};
+        // Also refilled when the clock is set and jumps away from the data.
+        if (!coversNow(demoTides, now)) fillDemoTides(now);
+    }
+    const ScreenContext real = {now, tides, settings};
+    const ScreenContext madeUp = {demo == findScreen("moon") ? DEMO_MOON_TIME : now, demoTides, settings};
+    const ScreenContext& ctx = demo ? madeUp : real;
+
+    const uint32_t redrawMs = frame.screen ? frame.screen->redrawMs() : REDRAW_MS;
+    const bool changed = frame.view != shown.view || frame.screen != shown.screen;
+    if (redrawNow || changed || millis() - drawnAt >= redrawMs) {
+        redrawNow = false;
+        shown = frame;
+        drawnAt = millis();
+        draw(frame, ctx, WifiSetup::pin());
+        canvas.pushSprite(0, 0);
+    }
+    if (shot) {
+        // Drawn again because a screenshot must never carry the real PIN.
+        draw(frame, ctx, "00000000");
+        dumpCanvas();
+    }
+    // Last, so a station saved in this pass is on the LCD before the wait.
+    if (shortRunOver) refreshTides(now);
+    delay(20);
+}

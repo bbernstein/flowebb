@@ -256,6 +256,10 @@ jobs:
       - name: Run native unit tests
         run: pio test -e native
 
+      # The gauge settings page's station search (Node is on the runner).
+      - name: Run gauge settings page tests
+        run: node --test test/web/search.test.mjs
+
   # The smoke test itself only runs against production after deploys
   # (smoke.yml). PRs only type-check it and run its offline unit tests.
   smoke-check:

@@ -1,10 +1,15 @@
-# FlowEbb firmware: ESP32-S3 tide LED
+# FlowEbb firmware: ESP32-S3 tide devices
 
-An ESP32-S3 device that shows the tide with one NeoPixel LED. It fetches tide
-data from the FlowEbb GraphQL API (`https://api.flowebb.com/graphql`) over
-Wi-Fi, caches it, and sets the LED color from the current water level.
+This project builds two devices: a tide LED device and a tide gauge with a
+round LCD. This page is about the LED device, except the
+[Tide gauge](#tide-gauge-round-lcd) section.
 
-Rules for contributors and agents, and the API fields the device depends on,
+The LED device is an ESP32-S3 that shows the tide with one NeoPixel LED. It
+fetches tide data from the FlowEbb GraphQL API
+(`https://api.flowebb.com/graphql`) over Wi-Fi, caches it, and sets the LED
+color from the current water level.
+
+Rules for contributors and agents, and the API fields the devices depend on,
 are in [`CLAUDE.md`](CLAUDE.md).
 
 ## Features
@@ -58,7 +63,8 @@ are in [`CLAUDE.md`](CLAUDE.md).
    pio test -e native
    ```
 
-5. Build and upload using PlatformIO:
+5. Build and upload the LED device (the default build; the gauge needs
+   `-e gauge`):
    ```bash
    pio run -t upload
    ```
@@ -103,8 +109,9 @@ To modify or extend this project:
    logic free of `Arduino.h` so it can run there
    ([0037](../docs/decisions/0037-firmware-host-unit-tests.md)).
 
-CI runs `pio test -e native` on firmware PRs but does not build the ESP32
-image, so run `pio run` before opening a PR.
+CI runs the host tests and the gauge's settings page tests on firmware PRs but
+does not build the ESP32 images, so run `pio run` and `pio run -e gauge` before
+opening a PR.
 
 ## Troubleshooting
 
@@ -122,6 +129,103 @@ image, so run `pio run` before opening a PR.
    - Verify TIDE_STATION_ID is correct
    - Check API endpoint configuration
    - Monitor serial output for API responses
+
+## Tide gauge (round LCD)
+
+A second build in this project, for the Waveshare ESP32-S3-LCD-1.28 (non-touch,
+round 240x240 LCD). It shows a tide chart and the moon, and you choose its
+station on a settings page served by the device. Its code is in `src/gauge/`.
+See [ADR 0049](../docs/decisions/0049-gauge-round-display-firmware.md).
+
+**Partly tested on the board (2026-12-16).** Both screens, saving settings and
+keeping them across a restart, and the settings server work. Still untested:
+pairing from cleared Wi-Fi, the three ways to reset Wi-Fi, losing the router or
+internet, and a long run. ADR 0049 has the details. One question is open:
+whether a quick unplug counts as a power-up. Only a power-on reset counts
+towards the three quick restarts below, and the board may report a brownout
+instead.
+
+### Build and flash
+
+```bash
+pio run -e gauge
+pio run -e gauge -t upload --upload-port <WCH port>
+```
+
+Always pass `-e gauge`. A bare `pio run -t upload` builds and flashes the LED
+device, because that is the default build. If both devices are plugged in, check
+which port is which (`pio device list`) before uploading. Use the WCH port
+(`/dev/cu.wchusbserial...` on a Mac): Apple's `cu.usbmodem...` driver failed on
+esptool writes with an earlier board.
+
+The gauge does not use `wifi_credentials.h`. Wi-Fi is set up from the phone.
+
+### First use
+
+1. Install Espressif's free "ESP BLE Provisioning" app on the phone.
+2. The screen shows a QR code, a name like `PROV_XXXXXX` and an 8-digit PIN. In
+   the app, scan the code. If scanning fails, pick the `PROV_` device by name
+   and type the PIN. The PIN is new at every boot.
+3. Pick a 2.4 GHz Wi-Fi network (the chip has no 5 GHz) and enter its password.
+4. The screen then says "Choose your station" with a QR code for the settings
+   page and its address. Open it on a phone on the same Wi-Fi.
+
+### Settings page
+
+The page is at `http://<address on the screen>/`, or
+`http://flowebb-xxxxxx.local/` where `xxxxxx` matches the `PROV_` name. It has
+no password, so anyone on the same Wi-Fi can open it. Search for a station by
+name, state or ID, choose the screens (tide chart, moon), and how often to change
+between them (10 s, 30 s, 1 min or 5 min). Saving takes effect at once and is
+kept across restarts. There is no default station: until one is saved the
+screen keeps asking for one.
+
+After each power-up, once it has joined Wi-Fi, the screen shows the settings QR
+code for 20 seconds, unless a station was saved since power-up. So the page can
+always be reached again. The page doesn't answer in the first 10 seconds after
+power-up; it loads once they are over.
+
+### Resetting Wi-Fi
+
+This keeps the station and screen choices. Any of these opens pairing again:
+
+- The "Set up Wi-Fi again" button on the settings page.
+- Unplug the device within 10 seconds of power-up, three times in a row. Use this
+  when the router or password changed and the page can't be reached. The screen
+  says "Can't join Wi-Fi" and repeats this.
+- On the bench, hold BOOT (GPIO0) for 3 seconds.
+
+### While it runs
+
+- Fetching tides pauses the screen and the page, normally for a few seconds and
+  up to about 40 in the worst case.
+- The tide screen's time turns amber if the tides are over 24 hours old. The tide
+  screen is skipped when no tide is known for the present moment, for example
+  because the data has a hole there. The moon keeps working.
+- Every 10 minutes it logs its uptime, free heap and lowest free heap, to check
+  a long run for restarts and falling memory.
+- Serial monitor (115200 baud): send `w` while pairing to check the Wi-Fi scan
+  (it prints a count, not network names); `1` or `2` shows the tide or moon with
+  made-up data, and `0` goes back to the real screens. Made-up data also ends by
+  itself after 60 seconds.
+
+### Screenshots
+
+```bash
+~/.platformio/penv/bin/python tools/gauge_screenshot.py <port> out.png [WAIT_S [KEY]]
+```
+
+Saves what the LCD shows as a PNG. Opening the port restarts the board, so it
+waits first (use about 40 seconds to see the real screens). The board reports
+that restart as a power-on, so treat it like unplugging: three in a row within 10 seconds of starting clear the saved
+Wi-Fi. A capture of the pairing screen always shows PIN 00000000, never the real
+one.
+
+### Tests
+
+`pio test -e native` covers the logic in `src/gauge/core/`, and
+`node --test test/web/search.test.mjs` covers the page's search. Neither needs a
+board.
 
 ## Contributing
 

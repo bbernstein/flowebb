@@ -1,0 +1,50 @@
+#pragma once
+// Tide data for the gauge: parsing the API answer and the questions the screen
+// asks of it. No Arduino includes, so it runs in the native tests.
+#include <ArduinoJson.h>
+
+#include <cstddef>
+#include <cstdint>
+#include <string>
+#include <vector>
+
+struct TidePoint {
+    int64_t time;    // Unix seconds, UTC
+    float height;    // feet
+    int32_t offset;  // station's UTC offset in seconds at this time
+};
+
+struct TideTurn {
+    int64_t time;
+    float height;
+    bool high;
+    int32_t offset;
+};
+
+struct TideSeries {
+    std::string stationId;
+    std::vector<TidePoint> points;  // ascending
+    std::vector<TideTurn> turns;    // ascending
+    int64_t fetchedAt = 0;          // 0 = never
+};
+
+enum class ParseResult { Ok, BadJson, ApiError, NoData };
+
+// Fills `out` only on Ok; otherwise leaves it untouched. `alloc` lets the
+// device keep the JSON document in PSRAM; null uses the default heap.
+ParseResult parseTides(const char* json, size_t len, const std::string& stationId, int64_t now,
+                       TideSeries& out, ArduinoJson::Allocator* alloc = nullptr);
+
+float heightAt(const TideSeries&, int64_t t);  // NAN outside the data or in a hole in it
+int nextTurn(const TideSeries&, int64_t now);  // index of first turn after now, or -1
+bool isRising(const TideSeries&, int64_t now);
+bool coversNow(const TideSeries&, int64_t now);  // the height now is known
+int32_t offsetAt(const TideSeries&, int64_t t, int32_t fallback);  // nearest point's offset
+
+bool needsRefresh(const TideSeries&, const std::string& stationId, int64_t now);
+bool isStale(const TideSeries&, int64_t now);  // fetched over 24 h ago
+
+std::string stationLocalIso(int64_t t, int32_t offset);  // "2026-12-16T16:54:00"
+std::string clockText(int64_t t, int32_t offset);        // "4:54pm", "12:05am"
+std::string heightText(float feet);                      // "3.2 ft"; "" for NAN
+std::string tidesRequestBody(const std::string& stationId, int64_t now, int32_t offset);
