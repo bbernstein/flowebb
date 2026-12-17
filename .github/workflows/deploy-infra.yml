@@ -95,3 +95,14 @@ jobs:
             --table-name terraform-state-lock \
             --key "{\"LockID\": {\"S\": \"${{ env.STATE_BUCKET }}/${{ env.STATE_KEY }}\"}}"
         continue-on-error: true
+
+  # Smoke-test production after the deploy (decision 0047). A failure turns this
+  # run red, opens a smoke-test-failure issue and notifies Slack.
+  smoke:
+    needs: deploy-infrastructure
+    permissions:
+      contents: read
+      issues: write
+    uses: ./.github/workflows/smoke.yml
+    secrets:
+      SLACK_WEBHOOK_URL: ${{ secrets.SLACK_WEBHOOK_URL }}

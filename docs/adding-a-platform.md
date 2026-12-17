@@ -25,6 +25,9 @@ Do every step in the same PR.
   - add an output and a filter for `apps/<name>/**` to the `changes` job
   - add lint/test/build jobs gated on that output (and `workflow_dispatch` / `workflows`, like the others)
   - add each new job to `ci-gate`'s `needs`
+- [ ] **Smoke test.** If CI deploys the platform, end its deploy workflow with a
+      `smoke` job that calls `smoke.yml` (copy one from `deploy-web.yml`), and
+      add a check for what it serves to `smoke/tests/smoke/` (decision 0047).
 - [ ] **Repo rules.** Add `apps/<name>` to `PLATFORMS` in `scripts/check-repo-rules.sh`,
       add any new sensitive-file patterns to `FORBIDDEN`, and run
       `bash scripts/check-repo-rules.test.sh`. Also add the platform to the

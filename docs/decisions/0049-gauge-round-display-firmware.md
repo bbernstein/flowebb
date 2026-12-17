@@ -1,4 +1,4 @@
-# 0046: The tide gauge is a second build in firmware/, set up over Bluetooth and a settings page on the device
+# 0049: The tide gauge is a second build in firmware/, set up over Bluetooth and a settings page on the device
 
 **Status:** Accepted
 
@@ -118,15 +118,24 @@ fields, listed in [0026](0026-device-graphql-contract.md).
 
 ## Consequences
 
-- **Not yet tested on the board with this firmware.** The spike
-  (`firmware/spikes/lcd128/`, removed in the same change) was proven on the
-  board on 2026-12-16: flashing over the WCH port, 2 MB PSRAM, Bluetooth setup
-  after the scan fix, and a live chart that matched the API. This firmware has
-  only been built and tested on the Mac so far. Its board results will be added
-  here after Task 10 of the plan.
-- Open questions for the board: whether a quick unplug reports a power-on or a
-  brownout reset (only power-on counts), and whether opening the serial port
-  counts as a quick restart.
+- **Partly tested on the board, on 2026-12-16.**
+  - Works: joining with saved Wi-Fi; saving a station from a browser, kept
+    across a restart; the tide screen's height, direction and next low, which
+    matched the API; the moon, which matched the same code run on a Mac.
+  - The settings server sent the page intact, refused a changing request
+    without the header (403), a bad body (400) and bodies of 3 KB and 5 MB
+    (413), and kept its settings. The full station list (3,462 stations,
+    368 KB) arrived 10 times out of 10, usually in 5-6 s and once in 16 s.
+  - Memory: at least 11.9 KB of the 16 KB stack stayed free, and 239-256 KB of
+    heap.
+  - Not tested with this firmware: pairing from cleared Wi-Fi (including a
+    wrong password), the three ways to reset Wi-Fi, losing the router or the
+    internet, and an overnight run. Bluetooth pairing was proven only in the
+    spike (`firmware/spikes/lcd128/`, removed in the same change).
+- Opening the serial port restarts the board, which reports a power-on. So it
+  very likely counts as a quick restart.
+- Open question: whether a quick unplug reports a power-on or a brownout reset.
+  Only power-on counts towards the three quick restarts.
 - Anyone on the same Wi-Fi can change the station and clear the Wi-Fi.
 - The gauge relies on `stations(limit: 5000)` returning every station
   (3,462 on 2026-12-16).

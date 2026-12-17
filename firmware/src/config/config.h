@@ -35,13 +35,7 @@ const char* const LONGITUDE = "-70.1630046";
 const char* const PREF_NAMESPACE = "tidedata";
 const char* const TIDE_DATA_KEY = "tidestate";
 
-// LED colors
-const uint32_t COLOR_RED = 0xFF0000;   // For falling tide
-const uint32_t COLOR_GREEN = 0x00FF00;  // For rising tide
-
-// Wave animation parameters
-const unsigned long MIN_WAVE_INTERVAL = 10000;  // Minimum time between waves (ms)
-const unsigned long MAX_WAVE_INTERVAL = 20000;  // Maximum time between waves (ms)
-
-// Update intervals
-const unsigned long TIDE_CHECK_INTERVAL = 900000; // Check every 15 minutes
+// Wave animation: each blue wave cycle lasts a random period in this range.
+// Kept long for power saving (decision 0031).
+const unsigned long MIN_WAVE_INTERVAL = 30000;  // 30 seconds (ms)
+const unsigned long MAX_WAVE_INTERVAL = 60000;  // 60 seconds (ms)

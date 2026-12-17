@@ -200,8 +200,9 @@ saved from the station list. After that, the offset from the latest data is used
 | `GET /api/stations` | The station list, streamed from the API; 502 if that fails |
 | `POST /api/wifi/forget` | Clears Wi-Fi and restarts into pairing |
 
-Changing requests must carry an `X-FlowEbb: 1` header, so another website open on
-the phone can't change the device. Station names are shown as text, never as HTML.
+Changing requests must carry an `X-FlowEbb: 1` header, so an ordinary page from
+another website, open on the phone, can't change the device. It does not stop DNS
+rebinding (see ADR 0049). Station names are shown as text, never as HTML.
 There is no password. *(My call: the risk is someone at home changing the station.)*
 The server runs only after joining Wi-Fi, not during pairing.
 
@@ -241,7 +242,7 @@ The moon needs only the clock, so it keeps working without the API.
 ## Finishing up
 
 - Remove `firmware/spikes/lcd128/` in the same pull request.
-- Add ADR 0046 for this device: second build, device-hosted settings, Wi-Fi always
+- Add ADR 0049 for this device: second build, device-hosted settings, Wi-Fi always
   on, three-restart reset, and the scan bug. Update ADR 0026's field list,
   `firmware/CLAUDE.md`, `firmware/README.md` and `docs/architecture.md`.
 

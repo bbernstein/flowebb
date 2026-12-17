@@ -31,9 +31,11 @@ Each record is listed once, under the platform it mainly constrains. Its
 - [0018: Cache sizes and TTLs come from CACHE_* environment variables](0018-cache-sizes-and-ttls-from-env.md). Accepted.
 - [0020: NOAA failures become typed errors, and must not pass as empty data](0020-noaa-errors-typed-and-502.md). Accepted.
 - [0025: Serve the API as one GraphQL Lambda built with gqlgen](0025-graphql-api-with-gqlgen.md). Accepted.
-- [0028: Backend tests: 80% coverage without generated code, injected dependencies, no real NOAA or AWS](0028-backend-testing-and-coverage.md). Accepted.
+- [0028: Backend tests: 80% coverage without generated code, injected dependencies, no real NOAA or AWS](0028-backend-testing-and-coverage.md). Accepted (threshold amended by 0046).
 - [0038: Backend fetches NOAA in GMT and uses a lat/lon-derived IANA zone](0038-backend-noaa-gmt-and-iana-station-zone.md). Accepted.
 - [0041: The GraphQL server uses gqlgen's built-in parsed-query LRU, not a custom cache](0041-gqlgen-builtin-query-cache.md). Accepted.
+- [0046: Backend coverage threshold is 90%, in CI and locally](0046-backend-coverage-90.md). Accepted.
+- [0048: waterLevel and tideType describe now, whatever window is requested](0048-current-tide-independent-of-window.md). Accepted.
 
 ### Web
 
@@ -75,13 +77,14 @@ Each record is listed once, under the platform it mainly constrains. Its
 - [0032: Battery power: 2xAA through a boost converter, sized by duty cycle](0032-battery-power-budget.md). Accepted (hardware recommendation).
 - [0037: Firmware logic is unit-tested on the host through a native PlatformIO env](0037-firmware-host-unit-tests.md). Accepted.
 - [0039: Firmware backs off failed fetches and rejects bad cached data](0039-firmware-fetch-backoff-and-cache-validation.md). Accepted.
-- [0046: The tide gauge is a second build in firmware/, set up over Bluetooth and a settings page on the device](0046-gauge-round-display-firmware.md). Accepted (not yet verified on the board).
+- [0049: The tide gauge is a second build in firmware/, set up over Bluetooth and a settings page on the device](0049-gauge-round-display-firmware.md). Accepted (partly verified on the board).
 
 ### Cross-cutting
 
 - [0001: Static site on S3 and CloudFront, API on API Gateway and Lambda](0001-static-site-and-api-on-separate-domains.md). Accepted.
 - [0030: Split the original monorepo into backend, web and infra repos](0030-split-monorepo-2025.md). Superseded by [0033](0033-monorepo-reunified-2026.md).
 - [0033: Return to a single monorepo now that Claude Code reads files on demand](0033-monorepo-reunified-2026.md). Accepted.
+- [0047: Smoke-test production after every deploy and daily, and file an issue on failure](0047-post-deploy-smoke-test.md). Accepted.
 
 <!-- Add one bullet per record under its main platform: link text "NNNN: Title", target the record file, then its status. -->
 
@@ -108,7 +111,7 @@ What was chosen, stated so it can be checked against the code.
 Each option considered, and why it lost.
 
 ## Platforms
-backend / web / infra / firmware / apps: which ones this constrains.
+backend / web / www / infra / firmware / apps: which ones this constrains.
 
 ## Source
 Where this came from (PR, issue, design doc, or a summarized prior discussion).

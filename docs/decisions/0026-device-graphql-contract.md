@@ -21,7 +21,7 @@ updated rarely, so they cannot follow API changes.
 - Removing or renaming any of these breaks deployed devices. Additive changes
   are safe. The LED logic needs `extremes` to compute progress between the last
   and next extreme ([0031](0031-led-color-semantics.md)).
-- The tide gauge ([0046](0046-gauge-round-display-firmware.md)) is a second
+- The tide gauge ([0049](0049-gauge-round-display-firmware.md)) is a second
   client in `firmware/src/gauge/`. It POSTs to the same endpoint and also reads
   `predictions { timestamp localTime height }` (timestamps in milliseconds),
   `extremes { localTime }`, and

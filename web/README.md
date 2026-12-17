@@ -1,179 +1,83 @@
-# FlowEbb Web
+# FlowEbb web
 
-FlowEbb Web is a Next.js-based web application that provides real-time tide information and predictions using GraphQL. The application displays tide data, station information, and interactive maps for coastal locations.
+The FlowEbb web app at https://app.flowebb.com/: a fully static Next.js site
+that maps nearby NOAA tide stations and charts tides for the selected station.
+It calls the GraphQL API at `https://api.flowebb.com/graphql` from the browser.
+
+Rules for contributors and agents are in [`CLAUDE.md`](CLAUDE.md).
 
 ## Prerequisites
 
-- Node.js >= 20.11.0
-- npm (comes with Node.js)
+- Node.js >= 20.11 (CI uses Node 22) and npm
 
-## Getting Started
+## Getting started
 
-1. Clone the FlowEbb monorepo and enter the web directory:
 ```bash
-git clone https://github.com/bbernstein/flowebb
-cd flowebb/web
-```
-2. Install dependencies:
-```bash
-npm install
-```
-
-3. Set up environment variables:
-Create a `.env.local` file in `web/` with:
-```
-NEXT_PUBLIC_API_URL=http://localhost:8080  # URL for the FlowEbb backend API
-```
-
-4. Start the development server:
-```bash
+cd web
+npm ci
+echo 'NEXT_PUBLIC_API_URL=https://api.flowebb.com' > .env.local   # or http://localhost:8080 for a local backend
 npm run dev
 ```
 
-The application will be available at [http://localhost:3000](http://localhost:3000).
+The app is then at http://localhost:3000. The client appends `/graphql` to
+`NEXT_PUBLIC_API_URL`. `.env.local` is gitignored.
 
-## Available Scripts
+## Scripts
 
-- `npm run dev` - Start development server on port 3000
-- `npm run build` - Build the production application
-- `npm run start` - Start production server
-- `npm run lint` - Run ESLint
-- `npm run lint:fix` - Fix ESLint issues
-- `npm test` - Run tests
-- `npm run test:watch` - Run tests in watch mode
-- `npm run test:coverage` - Run tests with coverage report
+| Command | What it does |
+|---|---|
+| `npm run dev` | dev server on port 3000 |
+| `npm run build` | static export to `out/` (stamps `NEXT_PUBLIC_BUILD_TIME` and `NEXT_PUBLIC_VERSION`) |
+| `npm run lint` / `npm run lint:fix` | ESLint |
+| `npm test` / `npm run test:watch` | Jest + React Testing Library |
+| `npm run test:coverage` | Jest with coverage (70% threshold, not enforced in CI) |
 
-## Architecture Overview
+`npm run start` (`next start`) does not serve a static export. To preview a
+build, serve `out/` with any static file server.
 
-### Tech Stack
-- Next.js 15
-- React 18
-- Apollo Client for GraphQL
-- Material-UI (MUI) for components
-- Leaflet for maps
-- Highcharts for tide charts
-- TypeScript
-- Jest for testing
+## Stack
 
-### Key Features
-- Real-time tide information
-- Interactive tide charts
-- Station location mapping
-- Responsive design
-- TypeScript type safety
+Next.js 15 (`output: 'export'`), React 18, TypeScript, Apollo Client, MUI,
+Leaflet, Highcharts. There is no server: no API routes, SSR, or server actions.
 
-## GraphQL API
+## Features
 
-The application uses two main GraphQL queries:
+- Map of nearby stations; picking a location selects the nearest station.
+- Current tide status and a draggable, zoomable tide chart with a "now" marker,
+  a date picker, and a daily moon-phase row.
+- All times shown in the station's local zone.
+- Last location and station remembered in browser storage.
 
-### Tide Data Query
-```graphql
-query GetTides($stationId: ID!, $startDateTime: String!, $endDateTime: String!) {
-    tides(stationId: $stationId, startDateTime: $startDateTime, endDateTime: $endDateTime) {
-        localTime
-        waterLevel
-        nearestStation
-        tideType
-        timeZoneOffsetSeconds
-        predictions {
-            timestamp
-            height
-        }
-        extremes {
-            type
-            timestamp
-            height
-        }
-    }
-}
-```
+Each of these has a decision record in [`docs/decisions/`](../docs/decisions/README.md).
 
-### Stations Query
-```graphql
-query GetStations($lat: Float!, $lon: Float!, $limit: Int) {
-    stations(lat: $lat, lon: $lon, limit: $limit) {
-        id
-        name
-        state
-        region
-        distance
-        latitude
-        longitude
-        source
-        capabilities
-        timeZoneOffset
-    }
-}
-```
+## GraphQL usage
 
-## Project Structure
+Queries live in `src/context/`. The app reads:
+
+- `stations(lat, lon, limit) { id name state region distance latitude longitude source capabilities timeZoneOffset }`
+- `tides(stationId, startDateTime, endDateTime) { localTime waterLevel nearestStation tideType timeZoneOffsetSeconds predictions { localTime timestamp height } extremes { localTime type timestamp height } }`
+
+The contract is [`backend/graph/schema.graphql`](../backend/graph/schema.graphql).
+There is no codegen, so check new fields against the schema by hand.
+
+## Project structure
 
 ```
 src/
-├── apollo/          # Apollo Client setup
-├── app/             # Next.js app directory
-├── components/      # React components
-├── config/          # Environment configuration
-├── context/         # React contexts
-├── types/           # TypeScript types
-└── utils/           # Utility functions
+├── apollo/       # Apollo Client setup
+├── app/          # App Router entry (layout, page, providers)
+├── components/   # TideInfo, TideChart, Map, MoonRow, ...
+├── config/       # environment (NEXT_PUBLIC_API_URL)
+├── context/      # TideContext, StationContext: queries and state
+├── hooks/        # useTideDays, useChartPan, useElementWidth
+├── types/        # TypeScript types
+└── utils/        # chart math, dates, moon, storage
 ```
 
-## Key Components
+Tests sit in `__tests__/` next to the code they cover.
 
-### TideInfo
-- Displays current tide status
-- Shows water level and tide type
-- Renders tide chart
-- Located in: `src/components/TideInfo.tsx`
+## Deploy
 
-### Map
-- Interactive map interface
-- Shows station locations
-- Handles location selection
-- Located in: `src/components/Map.tsx`
-
-### Context Providers
-- `TideContext`: Manages tide data state and API calls
-- `StationContext`: Handles station data and location-based queries
-
-## Making Changes
-
-### Adding New Features
-1. Components: Add new components in `src/components/`
-2. Styles: Use MUI's styled components or modify `globals.css`
-3. GraphQL: Add queries in relevant context files
-4. Types: Update TypeScript interfaces in `src/types/`
-
-### Modifying Existing Features
-1. Tide Data: Check `TideContext.tsx` and `TideInfo.tsx`
-2. Station Data: See `StationContext.tsx` and `Map.tsx`
-3. Charts: Modify `TideChart.tsx` for chart changes
-4. Map Features: Update `Map.tsx` for map-related changes
-
-### Testing
-- Unit tests are in `__tests__` directories
-- Use Jest and React Testing Library
-- Run tests before submitting changes
-
-## Build and Deployment
-
-The application includes a deployment script at `scripts/deploy-frontend.sh`. The build process automatically includes:
-- Build time stamp
-- Version information
-- Environment configuration
-
-## Contributing
-
-1. Create a feature branch
-2. Make changes
-3. Ensure tests pass (`npm test`)
-4. Run linter (`npm run lint`)
-5. Submit pull request
-
-## Environment Variables
-
-- `NEXT_PUBLIC_API_URL`: Backend API URL
-- `NEXT_PUBLIC_BUILD_TIME`: Automatically set during build
-- `NEXT_PUBLIC_VERSION`: Set from package version during build
-- `NODE_ENV`: Environment mode ('development' or 'production')
+`.github/workflows/deploy-web.yml` runs `scripts/deploy-frontend.sh prod`
+(build, S3 sync, CloudFront invalidation) on every push to `main` that touches
+`web/**`. Bucket and distribution IDs come from GitHub secrets.

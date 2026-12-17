@@ -2,6 +2,8 @@
 
 **Status:** Accepted
 
+**Amended by:** [0046](0046-backend-coverage-90.md) (the threshold is now 90%)
+
 **Date:** 2025-01-26
 
 ## Context

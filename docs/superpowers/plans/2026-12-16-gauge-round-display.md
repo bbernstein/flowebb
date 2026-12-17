@@ -368,9 +368,9 @@ namespace SettingsServer {
 
 ### Task 9: Docs and removing the spike
 
-**Files:** Delete `firmware/spikes/lcd128/`. Create `docs/decisions/0046-gauge-round-display-firmware.md`. Modify `docs/decisions/README.md` (index), `docs/decisions/0026-device-graphql-contract.md`, `firmware/CLAUDE.md`, `firmware/README.md`, `docs/architecture.md`, root `CLAUDE.md` (firmware rows).
+**Files:** Delete `firmware/spikes/lcd128/`. Create `docs/decisions/0049-gauge-round-display-firmware.md`. Modify `docs/decisions/README.md` (index), `docs/decisions/0026-device-graphql-contract.md`, `firmware/CLAUDE.md`, `firmware/README.md`, `docs/architecture.md`, root `CLAUDE.md` (firmware rows).
 
-- [ ] **Step 1:** ADR 0046, using the template in `docs/decisions/README.md`: second env in one project; settings served by the device over plain HTTP with no password; stock Espressif app; Wi-Fi always on; three quick restarts; moon computed on the device; and the core 2.0.17 scan bug, with its evidence from the spike's README.
+- [ ] **Step 1:** ADR 0049, using the template in `docs/decisions/README.md`: second env in one project; settings served by the device over plain HTTP with no password; stock Espressif app; Wi-Fi always on; three quick restarts; moon computed on the device; and the core 2.0.17 scan bug, with its evidence from the spike's README.
 - [ ] **Step 2:** ADR 0026: add the fields the gauge reads (`predictions { timestamp localTime height }`, `extremes.localTime`, `stations { id name state latitude timeZoneOffset }`) and that it relies on `limit: 5000` returning every station. Mirror this in `firmware/CLAUDE.md`'s rules, along with the `gauge` commands, directory map, and "Wi-Fi off between updates applies to the LED device".
 - [ ] **Step 3:** `firmware/README.md`: a gauge section covering flashing (`pio run -e gauge -t upload --upload-port <wch port>`), pairing, settings, resetting Wi-Fi, and the screenshot tool.
 - [ ] **Step 4:** `git rm -r firmware/spikes`. Run `bash scripts/check-repo-rules.sh`, the native tests and both builds. Commit.
@@ -389,4 +389,4 @@ namespace SettingsServer {
   - [ ] Wi-Fi reset three ways: the page, three quick restarts, BOOT. Station and screens are kept
   - [ ] Router off: screens keep running, and the link comes back
 - [ ] **Step 5:** Overnight run. Log uptime and free heap every 10 minutes over serial (numbers only). Expected: no restart, and no steady fall in free heap.
-- [ ] **Step 6:** Add the results to ADR 0046. Run every lint and test, do the whole-branch review, then ask the owner before pushing and opening the PR. Merging is the owner's call; firmware has no deploy.
+- [ ] **Step 6:** Add the results to ADR 0049. Run every lint and test, do the whole-branch review, then ask the owner before pushing and opening the PR. Merging is the owner's call; firmware has no deploy.

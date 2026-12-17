@@ -14,7 +14,8 @@ provider "aws" {
 }
 
 resource "aws_s3_bucket" "terraform_state" {
-  bucket = "flowebb-terraform-state"
+  # Must match the backend bucket in environments/prod/main.tf.
+  bucket = "flowebb-terraform-state-bucket"
 
   lifecycle {
     prevent_destroy = true

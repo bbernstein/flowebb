@@ -5,12 +5,13 @@
 | Component | Directory | Runs on |
 |---|---|---|
 | GraphQL API | `backend/` | AWS Lambda (Go, arm64) behind API Gateway at `https://api.flowebb.com/graphql` |
-| Web app | `web/` | Static Next.js export in S3, served by CloudFront |
+| Web app | `web/` | Static Next.js export in S3, served by CloudFront at `app.flowebb.com` |
 | Landing page | `www/` | Static HTML in S3, own CloudFront distribution, `www.flowebb.com` (apex redirects) |
 | Tide LED device | `firmware/` | ESP32-S3 with one NeoPixel LED |
 | Tide gauge | `firmware/src/gauge/` | ESP32-S3-LCD-1.28 with a round LCD, a second build in `firmware/` (`env:gauge`) |
 | Infrastructure | `infra/` | Terraform, with remote state in S3 (`flowebb-terraform-state-bucket`) and lock table `terraform-state-lock` |
-| CI/CD | `.github/workflows/` | GitHub Actions (`verify.yml` on PRs; `deploy-*.yml` on push to `main` or manual dispatch) |
+| CI/CD | `.github/workflows/` | GitHub Actions (`verify.yml` and `claude-code-review.yml` on PRs; `deploy-*.yml` on push to `main` or manual dispatch; `smoke.yml` after each deploy, daily, or by hand) |
+| Smoke test | `smoke/` | Playwright in GitHub Actions, against the live `api`, `app` and `www` sites |
 | Future clients | `apps/ios/`, `apps/watchos/` | not created yet (see `adding-a-platform.md`) |
 
 ## Data flow
@@ -24,8 +25,8 @@ Go Lambda (backend/)  ── GraphQL at api.flowebb.com/graphql
   ├─ DynamoDB: tide prediction cache (TTL)
   └─ S3: station list cache
         │
-        ├──────────────► Web app (web/): static site on S3 + CloudFront,
-        │                 browser calls the API with Apollo Client
+        ├──────────────► Web app (web/): static site on S3 + CloudFront at
+        │                 app.flowebb.com; browser calls the API with Apollo Client
         │
         ├──────────────► Landing page (www/): static HTML on its own S3 +
         │                 CloudFront at www.flowebb.com; no API calls, it only
@@ -38,7 +39,7 @@ Go Lambda (backend/)  ── GraphQL at api.flowebb.com/graphql
                           for tides and shows the chart and moon on a round
                           LCD; also serves a settings page (station, screens)
                           to a phone on the same Wi-Fi, and passes the station
-                          list through from the API (ADR 0046)
+                          list through from the API (ADR 0049)
 ```
 
 The API exposes two queries: `stations(lat, lon, limit)` and
@@ -55,7 +56,8 @@ in the field update on their own schedules. See the root `CLAUDE.md`.
 ## Infrastructure and deploys
 
 - Terraform in `infra/` owns every AWS resource: Lambda, API Gateway, DynamoDB,
-  S3 buckets, CloudFront, Route53, IAM, and the GitHub OIDC provider.
+  S3 buckets, CloudFront (one distribution for the web app, one for the landing
+  page in module `www_site`), Route53, ACM, IAM, and the GitHub OIDC provider.
 - CI authenticates to AWS through GitHub OIDC by assuming the role
   `flowebb-github-actions-prod`. No long-lived AWS keys are stored in GitHub.
   The repos allowed to assume it are listed in the `github_repos` variable and
@@ -68,4 +70,18 @@ in the field update on their own schedules. See the root `CLAUDE.md`.
   - `deploy-backend.yml` builds `cmd/graphql` and updates Lambda `flowebb-graphql-prod`.
   - `deploy-web.yml` runs `web/scripts/deploy-frontend.sh prod` (S3 sync + CloudFront invalidation).
   - `deploy-www.yml` runs `www/scripts/deploy.sh` (S3 sync + CloudFront invalidation for the landing page).
-- Deploy order for a cross-platform change: infra → backend → web/apps → firmware.
+- Each deploy workflow then runs a final `smoke` job, which calls the reusable
+  `smoke.yml`: a Playwright smoke test of the live API, web app and landing
+  page (`smoke/`). A failure turns that deploy run red, opens a
+  `smoke-test-failure` issue (or comments on the open one), and posts to Slack
+  when the `SLACK_WEBHOOK_URL` secret is set. `smoke.yml` also runs daily at
+  13:17 UTC and on manual dispatch. A manual run with `test_notification`
+  checked skips the test and only sends a Slack test message. A failure does not roll back the deploy
+  (decision 0047).
+- `verify.yml` runs path-filtered lint and test jobs per platform (plus
+  `smoke-check`, which type-checks and unit-tests `smoke/` without touching
+  production) and gates
+  them with the required `ci-gate` job. `claude-code-review.yml` posts a
+  Claude review on every PR push; its `claude-review` job is also required.
+- Deploy order for a cross-platform change: infra → backend → web/www/apps → firmware.
+  Firmware is never deployed by CI; devices are flashed by hand.

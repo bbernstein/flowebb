@@ -151,34 +151,34 @@ func (s *Service) GetCurrentTideForStation(ctx context.Context, stationID string
 		return nil, fmt.Errorf("getting predictions: %w", err)
 	}
 
-	// Combine predictions and extremes from all records
-	var allPredictions []models.TidePrediction
-	var allExtremes []models.TideExtreme
-	for _, record := range records {
-		allPredictions = append(allPredictions, record.Predictions...)
-		allExtremes = append(allExtremes, record.Extremes...)
-	}
-
-	// Sort combined data
-	sort.Slice(allPredictions, func(i, j int) bool {
-		return allPredictions[i].Timestamp < allPredictions[j].Timestamp
-	})
-	sort.Slice(allExtremes, func(i, j int) bool {
-		return allExtremes[i].Timestamp < allExtremes[j].Timestamp
-	})
+	allPredictions, allExtremes := combineRecords(records)
 
 	// Filter to requested time range
 	startTimestamp := startTime.Unix() * 1000
 	endTimestamp := endTime.Unix() * 1000
 
-	// Calculate current tide level and type
-	var currentLevel *float64
-	var currentType *models.TideType
-
 	// Convert times for filtering while preserving local time meaning
 	nowLocal := now.Unix() * 1000 // milliseconds
 
-	if allPredictions == nil {
+	// waterLevel and tideType describe now, whatever window was asked for.
+	// When the loaded days do not cover now and its neighbours, load those
+	// days too, only for the current values (#51, follow-up to #45).
+	nowStart := localMidnight(now, location)
+	if useExtremes {
+		nowStart = nowStart.AddDate(0, 0, -1)
+	}
+	nowEnd := localMidnight(now, location).AddDate(0, 0, 1)
+	currentPredictions, currentExtremes := allPredictions, allExtremes
+	if nowStart.Before(queryStart) || nowEnd.After(queryEnd) {
+		nowRecords, err := s.getPredictionsForDateRange(ctx, localStation, nowStart, nowEnd, location)
+		if err != nil {
+			return nil, fmt.Errorf("getting predictions for now: %w", err)
+		}
+		currentPredictions, currentExtremes = combineRecords(nowRecords)
+	}
+	currentLevel, currentType := currentTide(currentPredictions, currentExtremes, nowLocal)
+
+	if len(allPredictions) == 0 {
 		allPredictions = make([]models.TidePrediction, 0)
 		log.Debug().Msg("Using extremes for prediction")
 		// Generate predictions at 6-minute intervals
@@ -190,30 +190,10 @@ func (s *Service) GetCurrentTideForStation(ctx context.Context, stationID string
 				Height:    height,
 			})
 		}
-		level := interpolateExtremes(allExtremes, nowLocal)
-		currentLevel = &level
-	} else {
-		log.Debug().Msg("Using predictions for prediction")
-		level := interpolatePredictions(allPredictions, nowLocal)
-		currentLevel = &level
 	}
 
 	filteredPredictions := filterTimestamps(allPredictions, startTimestamp, endTimestamp)
 	filteredExtremes := filterExtremes(allExtremes, startTimestamp, endTimestamp)
-
-	// Determine tide type
-	if len(filteredPredictions) >= 2 {
-		idx := findNearestIndex(filteredPredictions, nowLocal)
-		if idx > 0 && idx < len(filteredPredictions) {
-			if *currentLevel > filteredPredictions[idx-1].Height {
-				rising := models.TideTypeRising
-				currentType = &rising
-			} else {
-				falling := models.TideFalling
-				currentType = &falling
-			}
-		}
-	}
 
 	// Format current time in local timezone for response
 	nowStr := now.Format("2006-01-02T15:04:05")
@@ -549,6 +529,72 @@ func (s *Service) getPredictionsForDateRange(ctx context.Context, station *model
 	})
 
 	return allRecords, nil
+}
+
+// combineRecords merges the predictions and extremes of records, each sorted
+// by timestamp. The predictions are nil when no record has any.
+func combineRecords(records []*models.TidePredictionRecord) ([]models.TidePrediction, []models.TideExtreme) {
+	var predictions []models.TidePrediction
+	var extremes []models.TideExtreme
+	for _, record := range records {
+		predictions = append(predictions, record.Predictions...)
+		extremes = append(extremes, record.Extremes...)
+	}
+	sort.Slice(predictions, func(i, j int) bool {
+		return predictions[i].Timestamp < predictions[j].Timestamp
+	})
+	sort.Slice(extremes, func(i, j int) bool {
+		return extremes[i].Timestamp < extremes[j].Timestamp
+	})
+	return predictions, extremes
+}
+
+// currentTide returns the level and direction at timestamp. It uses the
+// predictions when there are any, and otherwise interpolates the extremes.
+func currentTide(predictions []models.TidePrediction, extremes []models.TideExtreme, timestamp int64) (*float64, *models.TideType) {
+	if len(predictions) == 0 {
+		log.Debug().Msg("Using extremes for the current tide")
+		level := interpolateExtremes(extremes, timestamp)
+		return &level, tideTypeFromExtremes(extremes, timestamp)
+	}
+	log.Debug().Msg("Using predictions for the current tide")
+	level := interpolatePredictions(predictions, timestamp)
+	return &level, tideTypeFromPredictions(predictions, timestamp, level)
+}
+
+// tideTypeFromPredictions returns RISING or FALLING by comparing level (the
+// interpolated height at timestamp) with the sample before timestamp. It
+// returns nil when the predictions do not bracket timestamp.
+func tideTypeFromPredictions(predictions []models.TidePrediction, timestamp int64, level float64) *models.TideType {
+	idx := findNearestIndex(predictions, timestamp)
+	if idx <= 0 || idx >= len(predictions) {
+		return nil
+	}
+	t := models.TideFalling
+	if level > predictions[idx-1].Height {
+		t = models.TideTypeRising
+	}
+	return &t
+}
+
+// tideTypeFromExtremes returns RISING when the next extreme after timestamp
+// is a high and FALLING when it is a low. It returns nil when the extremes do
+// not bracket timestamp.
+func tideTypeFromExtremes(extremes []models.TideExtreme, timestamp int64) *models.TideType {
+	idx := findNearestExtremeIndex(extremes, timestamp)
+	if idx <= 0 || idx >= len(extremes) {
+		return nil
+	}
+	var t models.TideType
+	switch extremes[idx].Type {
+	case models.TideTypeHigh:
+		t = models.TideTypeRising
+	case models.TideTypeLow:
+		t = models.TideFalling
+	default:
+		return nil
+	}
+	return &t
 }
 
 func findNearestIndex(predictions []models.TidePrediction, timestamp int64) int {

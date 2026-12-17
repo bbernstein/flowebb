@@ -4,7 +4,7 @@ Read the root `CLAUDE.md` first. Run every command below from `firmware/`.
 
 Two builds share this project: the tide LED device (`esp32-s3-devkitm-1`, the
 default) and the tide gauge (`gauge`), a round-LCD device in `src/gauge/`
-([0046](../docs/decisions/0046-gauge-round-display-firmware.md)). Unless a
+([0049](../docs/decisions/0049-gauge-round-display-firmware.md)). Unless a
 section says "gauge", it is about the LED device.
 
 ## Stack
@@ -114,7 +114,7 @@ Key decisions:
 - [0031: The LED color tracks tide level, red at low water and green at high, with a faint blue wave](../docs/decisions/0031-led-color-semantics.md)
 - [0027: Deep sleep must keep a programming-mode escape (GPIO0)](../docs/decisions/0027-deep-sleep-programming-guard.md)
 - [0022: Firmware is split into config, models, services, storage, display and utils](../docs/decisions/0022-firmware-module-layout.md)
-- [0046: The tide gauge is a second build in firmware/, set up over Bluetooth and a settings page on the device](../docs/decisions/0046-gauge-round-display-firmware.md)
+- [0049: The tide gauge is a second build in firmware/, set up over Bluetooth and a settings page on the device](../docs/decisions/0049-gauge-round-display-firmware.md)
 - [0037: Firmware logic is unit-tested on the host through a native PlatformIO env](../docs/decisions/0037-firmware-host-unit-tests.md)
 - [0032: Battery power: 2xAA through a boost converter, sized by duty cycle](../docs/decisions/0032-battery-power-budget.md)
 - [0039: Firmware backs off failed fetches and rejects bad cached data](../docs/decisions/0039-firmware-fetch-backoff-and-cache-validation.md)

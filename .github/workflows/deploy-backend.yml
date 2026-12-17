@@ -61,3 +61,14 @@ jobs:
             --query 'LastUpdateStatus' --output text
           # Wait for updates to complete
           aws lambda wait function-updated --function-name "flowebb-graphql-prod"
+
+  # Smoke-test production after the deploy (decision 0047). A failure turns this
+  # run red, opens a smoke-test-failure issue and notifies Slack.
+  smoke:
+    needs: deploy-backend
+    permissions:
+      contents: read
+      issues: write
+    uses: ./.github/workflows/smoke.yml
+    secrets:
+      SLACK_WEBHOOK_URL: ${{ secrets.SLACK_WEBHOOK_URL }}
