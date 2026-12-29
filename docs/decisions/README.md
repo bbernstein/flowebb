@@ -37,6 +37,7 @@ Each record is listed once, under the platform it mainly constrains. Its
 - [0046: Backend coverage threshold is 90%, in CI and locally](0046-backend-coverage-90.md). Accepted.
 - [0048: waterLevel and tideType describe now, whatever window is requested](0048-current-tide-independent-of-window.md). Accepted.
 - [0050: Days from a failed NOAA request are not cached, and are filled from highs and lows](0050-failed-noaa-requests-not-cached.md). Accepted.
+- [0051: Failed NOAA requests are retried within a time limit](0051-noaa-requests-are-retried.md). Accepted.
 
 ### Web
 

@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"github.com/rs/zerolog/log"
 	"math"
+	"net/http"
 	"sort"
 	"strconv"
 	"sync"
@@ -148,6 +149,9 @@ func (f *NOAAStationFinder) getStationList(ctx context.Context) ([]models.Statio
 	}
 	if resp == nil {
 		return nil, fmt.Errorf("no response from NOAA API")
+	}
+	if resp.StatusCode >= http.StatusBadRequest {
+		return nil, fmt.Errorf("fetching stations: HTTP status %d", resp.StatusCode)
 	}
 
 	var noaaResp struct {

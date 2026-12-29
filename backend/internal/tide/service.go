@@ -228,6 +228,24 @@ func (s *Service) GetCurrentTideForStation(ctx context.Context, stationID string
 	return response, nil
 }
 
+// decodeNoaaResponse returns the answer to a request for what, or a
+// NoaaAPIError. An error status is reported as such even when the body is not
+// JSON, as with the HTML pages of NOAA's gateway.
+func decodeNoaaResponse(resp *client.Response, what string) (*models.NoaaResponse, error) {
+	var noaaResp models.NoaaResponse
+	err := json.Unmarshal(resp.Body, &noaaResp)
+	if err == nil && noaaResp.Error != nil {
+		return nil, NewNoaaAPIError(noaaResp.Error.Message, nil)
+	}
+	if resp.StatusCode >= http.StatusBadRequest {
+		return nil, NewNoaaAPIError(fmt.Sprintf("HTTP status %d for %s", resp.StatusCode, what), nil)
+	}
+	if err != nil {
+		return nil, NewNoaaAPIError(fmt.Sprintf("error decoding %s response", what), err)
+	}
+	return &noaaResp, nil
+}
+
 func (s *Service) fetchNoaaPredictions(ctx context.Context, stationID, startDate, endDate string, location *time.Location) ([]models.TidePrediction, error) {
 	resp, err := s.HttpClient.Get(ctx, fmt.Sprintf("/api/prod/datagetter"+
 		"?station=%s&begin_date=%s&end_date=%s&product=predictions&datum=MLLW"+
@@ -240,16 +258,9 @@ func (s *Service) fetchNoaaPredictions(ctx context.Context, stationID, startDate
 	log.Debug().Msgf("Fetched predictions from noaa: station=%s begin_date=%s end_date=%s",
 		stationID, startDate, endDate)
 
-	var noaaResp models.NoaaResponse
-	if err := json.Unmarshal(resp.Body, &noaaResp); err != nil {
-		return nil, NewNoaaAPIError("error decoding predictions response", err)
-	}
-
-	if noaaResp.Error != nil {
-		return nil, NewNoaaAPIError(noaaResp.Error.Message, nil)
-	}
-	if resp.StatusCode >= http.StatusBadRequest {
-		return nil, NewNoaaAPIError(fmt.Sprintf("HTTP status %d for predictions", resp.StatusCode), nil)
+	noaaResp, err := decodeNoaaResponse(resp, "predictions")
+	if err != nil {
+		return nil, err
 	}
 
 	predictions := make([]models.TidePrediction, len(noaaResp.Predictions))
@@ -286,16 +297,9 @@ func (s *Service) fetchNoaaExtremes(ctx context.Context, stationID, startDate, e
 	log.Debug().Msgf("Fetched extremes from noaa: station=%s begin_date=%s end_date=%s",
 		stationID, startDate, endDate)
 
-	var noaaResp models.NoaaResponse
-	if err := json.Unmarshal(resp.Body, &noaaResp); err != nil {
-		return nil, NewNoaaAPIError("error decoding extremes response", err)
-	}
-
-	if noaaResp.Error != nil {
-		return nil, NewNoaaAPIError(noaaResp.Error.Message, nil)
-	}
-	if resp.StatusCode >= http.StatusBadRequest {
-		return nil, NewNoaaAPIError(fmt.Sprintf("HTTP status %d for extremes", resp.StatusCode), nil)
+	noaaResp, err := decodeNoaaResponse(resp, "extremes")
+	if err != nil {
+		return nil, err
 	}
 
 	extremes := make([]models.TideExtreme, len(noaaResp.Predictions))
