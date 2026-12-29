@@ -579,3 +579,21 @@ func TestS3CacheScenarios(t *testing.T) {
 		})
 	}
 }
+
+// An error status must not be read as an empty station list, nor cached.
+func TestGetStationList_HTTPErrorStatus(t *testing.T) {
+	httpClient := client.New(client.Options{})
+	httpClient.GetFunc = func(context.Context, string) (*client.Response, error) {
+		return &client.Response{StatusCode: 503, Body: []byte(`{}`)}, nil
+	}
+	finder, err := NewNOAAStationFinder(httpClient, nil)
+	require.NoError(t, err)
+	finder.s3Cache = &mockS3Cache{
+		getStationsFunc: func(context.Context) ([]models.Station, error) { return nil, nil },
+	}
+
+	stations, err := finder.getStationList(context.Background())
+	require.ErrorContains(t, err, "HTTP status 503")
+	assert.Nil(t, stations)
+	assert.Nil(t, finder.memCache.GetStations())
+}

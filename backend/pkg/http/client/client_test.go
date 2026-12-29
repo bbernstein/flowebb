@@ -5,6 +5,7 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -278,4 +279,124 @@ func TestGetRequestError(t *testing.T) {
 			require.NotNil(t, resp.Body)
 		})
 	}
+}
+
+// scriptedServer answers each request with the next handler, and repeats the
+// last one. The counter holds the number of requests received.
+func scriptedServer(t *testing.T, handlers ...http.HandlerFunc) (*httptest.Server, *atomic.Int32) {
+	t.Helper()
+	var calls atomic.Int32
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		n := int(calls.Add(1))
+		handlers[min(n, len(handlers))-1](w, r)
+	}))
+	t.Cleanup(server.Close)
+	return server, &calls
+}
+
+func answer(status int, contentType, body string) http.HandlerFunc {
+	return func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", contentType)
+		w.WriteHeader(status)
+		_, _ = w.Write([]byte(body))
+	}
+}
+
+func hang(_ http.ResponseWriter, r *http.Request) {
+	select {
+	case <-r.Context().Done():
+	case <-time.After(5 * time.Second):
+	}
+}
+
+func dropConnection(_ http.ResponseWriter, _ *http.Request) {
+	panic(http.ErrAbortHandler)
+}
+
+func TestGetRetries(t *testing.T) {
+	t.Parallel()
+
+	ok := answer(http.StatusOK, "application/json", `{}`)
+	gatewayTimeout := answer(http.StatusGatewayTimeout, "text/html", "<html>504</html>")
+
+	tests := []struct {
+		name       string
+		handlers   []http.HandlerFunc
+		maxRetries int
+		wantCalls  int32
+		wantStatus int
+		wantErr    bool
+	}{
+		{"5xx then success", []http.HandlerFunc{gatewayTimeout, ok}, 2, 2, http.StatusOK, false},
+		{"HTML with status 200 then success", []http.HandlerFunc{answer(http.StatusOK, "text/html; charset=UTF-8", "<html>"), ok}, 2, 2, http.StatusOK, false},
+		{"dropped connection then success", []http.HandlerFunc{dropConnection, ok}, 2, 2, http.StatusOK, false},
+		{"timed-out try then success", []http.HandlerFunc{hang, ok}, 2, 2, http.StatusOK, false},
+		{"5xx every time returns the last response", []http.HandlerFunc{gatewayTimeout}, 2, 3, http.StatusGatewayTimeout, false},
+		{"network error every time returns the error", []http.HandlerFunc{dropConnection}, 2, 3, 0, true},
+		{"4xx is not retried", []http.HandlerFunc{answer(http.StatusBadRequest, "application/json", `{}`), ok}, 2, 1, http.StatusBadRequest, false},
+		{"zero MaxRetries means 3", []http.HandlerFunc{gatewayTimeout}, 0, 4, http.StatusGatewayTimeout, false},
+		{"negative MaxRetries means none", []http.HandlerFunc{gatewayTimeout}, -1, 1, http.StatusGatewayTimeout, false},
+	}
+
+	for _, tt := range tests {
+		tt := tt
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			server, calls := scriptedServer(t, tt.handlers...)
+			c := New(Options{BaseURL: server.URL, Timeout: 500 * time.Millisecond, MaxRetries: tt.maxRetries})
+			c.retryDelay = time.Millisecond
+
+			resp, err := c.Get(context.Background(), "/test")
+
+			assert.Equal(t, tt.wantCalls, calls.Load())
+			if tt.wantErr {
+				require.Error(t, err)
+				assert.Nil(t, resp)
+				return
+			}
+			require.NoError(t, err)
+			assert.Equal(t, tt.wantStatus, resp.StatusCode)
+		})
+	}
+}
+
+func TestGetTotalTimeoutCoversAllTries(t *testing.T) {
+	t.Parallel()
+	server, calls := scriptedServer(t, hang)
+	c := New(Options{BaseURL: server.URL, Timeout: 200 * time.Millisecond, TotalTimeout: 300 * time.Millisecond, MaxRetries: 10})
+	c.retryDelay = time.Millisecond
+
+	start := time.Now()
+	_, err := c.Get(context.Background(), "/test")
+
+	require.ErrorIs(t, err, context.DeadlineExceeded)
+	assert.Less(t, time.Since(start), 2*time.Second)
+	assert.Equal(t, int32(2), calls.Load())
+}
+
+func TestGetStopsWaitingWhenOutOfTime(t *testing.T) {
+	t.Parallel()
+	server, calls := scriptedServer(t, answer(http.StatusBadGateway, "text/html", "<html>"))
+	c := New(Options{BaseURL: server.URL, TotalTimeout: 500 * time.Millisecond})
+	c.retryDelay = time.Minute
+
+	resp, err := c.Get(context.Background(), "/test")
+
+	require.NoError(t, err)
+	assert.Equal(t, http.StatusBadGateway, resp.StatusCode)
+	assert.Equal(t, int32(1), calls.Load())
+}
+
+func TestGetDoesNotRetryAfterCallerCancels(t *testing.T) {
+	t.Parallel()
+	server, calls := scriptedServer(t, hang)
+	c := New(Options{BaseURL: server.URL})
+	c.retryDelay = time.Millisecond
+	ctx, cancel := context.WithTimeout(context.Background(), 200*time.Millisecond)
+	defer cancel()
+
+	_, err := c.Get(ctx, "/test")
+
+	require.ErrorIs(t, err, context.DeadlineExceeded)
+	assert.Equal(t, int32(1), calls.Load())
 }

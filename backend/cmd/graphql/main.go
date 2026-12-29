@@ -24,10 +24,20 @@ var (
 	initHandler                         = defaultInitHandler
 )
 
+// Limits for one NOAA request (decision 0051). A tide query makes two in a row,
+// and the Lambda is stopped after 30 seconds.
+const (
+	noaaTryTimeout   = 8 * time.Second
+	noaaTotalTimeout = 12 * time.Second
+	noaaMaxRetries   = 2
+)
+
 func defaultInitHandler(ctx context.Context) (*graph.Handler, error) {
 	httpClient := client.New(client.Options{
-		BaseURL: "https://api.tidesandcurrents.noaa.gov",
-		Timeout: 30 * time.Second,
+		BaseURL:      "https://api.tidesandcurrents.noaa.gov",
+		Timeout:      noaaTryTimeout,
+		TotalTimeout: noaaTotalTimeout,
+		MaxRetries:   noaaMaxRetries,
 	})
 
 	stationFinder, err := finderFactory.NewFinder(httpClient, nil)

@@ -298,3 +298,22 @@ func TestNoaaFailure_SubordinateStationIsStillCached(t *testing.T) {
 		})
 	}
 }
+
+func TestDecodeNoaaResponse(t *testing.T) {
+	tests := map[string]struct {
+		status  int
+		body    string
+		wantErr string
+	}{
+		"HTML error page":            {504, "<html>504</html>", "NOAA API error: HTTP status 504 for extremes"},
+		"HTML with status 200":       {200, "<html>", "NOAA API error: error decoding extremes response"},
+		"error object with status":   {400, `{"error":{"message":"bad datum"}}`, "NOAA API error: bad datum"},
+		"error status, valid answer": {503, `{"predictions":[]}`, "NOAA API error: HTTP status 503 for extremes"},
+	}
+	for name, tt := range tests {
+		t.Run(name, func(t *testing.T) {
+			_, err := decodeNoaaResponse(&client.Response{StatusCode: tt.status, Body: []byte(tt.body)}, "extremes")
+			require.ErrorContains(t, err, tt.wantErr)
+		})
+	}
+}
