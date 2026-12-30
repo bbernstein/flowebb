@@ -267,11 +267,11 @@ void test_missing_turns_make_a_week_incomplete() {
     TEST_ASSERT_FALSE(none.complete());
 }
 
-void test_a_missing_first_or_last_turn_counts_when_the_swing_is_over_half_a_foot() {
+void test_a_missing_first_or_last_turn_counts_when_the_swing_is_over_a_fifth_of_a_foot() {
     // How far the first turn is from the week's start, and the last from its end,
     // in radians of the sine. The swing between them is 3 * (1 - cos(part)).
-    const double nearTurn = 0.5;  // 0.37 ft
-    const double farTurn = 0.7;   // 0.71 ft
+    const double nearTurn = 0.35;  // 0.18 ft
+    const double farTurn = 0.45;   // 0.30 ft; 0.24 at the last slot, 6 minutes before the end
     const double endPhase = 2 * PI_ * WEEK_S / TWICE_DAILY;
     const double parts[] = {nearTurn, farTurn};
     for (double part : parts) {
@@ -288,10 +288,10 @@ void test_a_missing_first_or_last_turn_counts_when_the_swing_is_over_half_a_foot
 }
 
 void test_an_almost_flat_tide_needs_no_turns() {
-    TideWeek w = sineWeek({TWICE_DAILY, 0.24, 0});  // 0.48 ft from low to high
+    TideWeek w = sineWeek({TWICE_DAILY, 0.09, 0});  // 0.18 ft from low to high
     w.turns.clear();
     TEST_ASSERT_TRUE(w.complete());
-    TideWeek more = sineWeek({TWICE_DAILY, 0.26, 0});
+    TideWeek more = sineWeek({TWICE_DAILY, 0.11, 0});  // 0.22 ft
     more.turns.clear();
     TEST_ASSERT_FALSE(more.complete());
 }
@@ -326,7 +326,7 @@ int main() {
     RUN_TEST(test_other_stations_week_is_left_out);
     RUN_TEST(test_a_week_with_every_turn_is_complete);
     RUN_TEST(test_missing_turns_make_a_week_incomplete);
-    RUN_TEST(test_a_missing_first_or_last_turn_counts_when_the_swing_is_over_half_a_foot);
+    RUN_TEST(test_a_missing_first_or_last_turn_counts_when_the_swing_is_over_a_fifth_of_a_foot);
     RUN_TEST(test_an_almost_flat_tide_needs_no_turns);
     RUN_TEST(test_a_turn_between_two_slots_is_no_false_alarm);
     RUN_TEST(test_a_week_without_all_its_slots_is_not_complete);
