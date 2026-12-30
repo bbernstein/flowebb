@@ -30,6 +30,12 @@ struct TideSeries {
 
 enum class ParseResult { Ok, BadJson, ApiError, NoData };
 
+// Days since 1970-01-01 for a civil date, and back (Howard Hinnant's
+// algorithm). timegm is missing on the device, so dates are converted by
+// arithmetic.
+int64_t daysFromCivil(int64_t y, int m, int d);
+void civilFromDays(int64_t z, int64_t& y, int& m, int& d);
+
 // Fills `out` only on Ok; otherwise leaves it untouched. `alloc` lets the
 // device keep the JSON document in PSRAM; null uses the default heap.
 ParseResult parseTides(const char* json, size_t len, const std::string& stationId, int64_t now,

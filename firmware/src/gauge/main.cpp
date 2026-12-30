@@ -11,6 +11,7 @@
 
 #include "../services/FetchBackoff.h"
 #include "Board.h"
+#include "RtcClock.h"
 #include "SettingsServer.h"
 #include "SettingsStore.h"
 #include "TideClient.h"
@@ -299,6 +300,7 @@ void setup() {
     pinMode(BOOT_BUTTON, INPUT_PULLUP);
     lcd.init();
     lcd.setBrightness(180);
+    RtcClock::begin();
     canvas.setColorDepth(16);
     canvas.setPsram(true);
     if (!canvas.createSprite(SCREEN, SCREEN)) Serial.println("No memory for the screen buffer");
@@ -321,6 +323,7 @@ void loop() {
     }
     checkForgetButton();
     WifiSetup::loop();
+    RtcClock::loop();
 
     // Started on each join rather than at boot: the time client waits longer
     // after each failure, up to minutes, and pairing can take that long.
