@@ -29,7 +29,7 @@ section says "gauge", it is about the LED device.
 | `src/config/config.h` | station ID, location, timing, LED settings (committed) |
 | `src/config/wifi_credentials.h.template` | template for Wi-Fi credentials and `TIDE_API_ENDPOINT` |
 | `src/gauge/` | the tide gauge: its own `main.cpp`, Wi-Fi setup (`WifiSetup.*`), settings server and storage (`SettingsStore.*`), tide client, background downloads (`TideFetcher.*`), weeks of tides in flash (`TideStore.*`), optional clock module (`RtcClock.*`) |
-| `src/gauge/core/` | gauge logic with no Arduino or LovyanGFX includes, tested on the Mac: `chooseView`, request reader, settings and tide parsing, moon and moon picture, chart maths, week storage format, download planning and pacing, retry timing, clock module registers, the old Wi-Fi copy check |
+| `src/gauge/core/` | gauge logic with no Arduino or LovyanGFX includes, tested on the Mac: `chooseView`, request reader, settings and tide parsing, moon and moon picture, chart maths, week storage format, rules for stored files, download planning and pacing, retry timing, clock module registers, the old Wi-Fi copy check |
 | `src/gauge/screens/` | what each screen draws (tide, moon, system messages) |
 | `src/gauge/web/` | the settings page and its search code, embedded in the firmware |
 | `tools/gauge_screenshot.py` | saves what the gauge LCD shows as a PNG |

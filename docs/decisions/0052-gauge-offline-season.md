@@ -33,6 +33,15 @@ for tides, "The loop waits while the device talks to the API".
 - Nothing is deleted for age at start-up, because the clock may be wrong then.
   Weeks that are over are deleted when a new week is saved.
 - If flash can't be used, the current and next weeks are kept in memory.
+- A failed write counts only until one works. Every new download is still
+  written, and the first success also writes the weeks only memory held and
+  brings back the 57 weeks ahead. With only two weeks to refresh, the next
+  download, and so the next try, can be 12 hours away. If flash can't be mounted
+  at power-up, it isn't tried again until the next one.
+- A file is deleted as damaged only if its bytes were read and are wrong. One
+  that can't be read is kept. Its week counts as missing, so it is downloaded
+  again if possible, and while it is around now the file is tried again every
+  hour.
 
 ### Downloads
 
@@ -83,14 +92,16 @@ stored and shown; it only costs repeat downloads.
 With the time and saved tides, the gauge shows them without waiting for Wi-Fi.
 Still no time 2 minutes after first joining Wi-Fi, it says "Can't get the time /
 Needs the internet". The time on the tide screen turns amber after 30 days
-without a download, instead of 24 hours: predictions are made far ahead.
+without a download, instead of 24 hours: predictions are made far ahead. Download
+times later than now, stored under a wrong clock, don't count.
 
 ### Optional clock module
 
 A DS3231 on the board's I2C pins (SDA GPIO6, SCL GPIO7) keeps the time through a
 power cut. One firmware serves gauges with and without it: it looks for the
-module at every start. The time is read at power-up, unless the module says it
-lost power, and written after each internet time sync.
+module at every start, up to five times, 50 ms apart. The time is read at
+power-up, unless the module says it lost power, and written after each internet
+time sync.
 
 ### Quick restarts keep the old Wi-Fi
 
@@ -122,6 +133,10 @@ firmware. No schema or backend change. The gauge now asks for different windows
 - After a power cut without a clock module, the gauge needs the internet to get
   the time before it can show the stored tides.
 - Gauges are still updated only by USB cable.
+- Some file system damage can make the storage library restart the chip. This
+  isn't handled yet.
+- CI doesn't build the gauge firmware, only its host tests. Run
+  `pio run -e gauge` by hand.
 
 ## Not checked on a board yet
 

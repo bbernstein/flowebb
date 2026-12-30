@@ -204,6 +204,12 @@ keep working. The 58th week follows 12 hours after the rest. After that it
 downloads one week every 12 hours, so all of them are replaced about once a
 month. A power cut continues from the last whole week.
 
+A passing flash error doesn't need a restart. After a failed write the gauge
+keeps this week and the next in memory, and tries flash again with every
+download. While online, the next one comes within about 12 hours. A file it can't read is kept and tried again
+every hour while its week is around now. The serial monitor says when writing
+starts to fail and when it works again.
+
 Without internet it shows the stored tides, and catches up by itself when the
 connection returns. It only needs to know the time:
 
@@ -220,7 +226,7 @@ needs the internet once after that. If no chosen screen has anything to show
 joined Wi-Fi since power-up shows the Wi-Fi screens.
 
 The tide screen's time turns amber if the gauge has downloaded no tides for 30
-days.
+days. Download times in the future, from when the clock was wrong, don't count.
 
 It never stops retrying:
 
@@ -244,9 +250,9 @@ schematic first.**
 | SCL | GPIO7 |
 
 The board's motion sensor shares those two pins. There is nothing to set: the
-gauge looks for the module at every start, and corrects it each time the
-internet gives the time. It ignores the module's time if the module says it lost
-power. The serial monitor says `Clock module: found`, `found, time not set` or
+gauge looks for the module at every start, up to five times in 0.2 s, and
+corrects it each time the internet gives the time. It ignores the module's time
+if the module says it lost power. The serial monitor says `Clock module: found`, `found, time not set` or
 `not found`.
 
 ### Resetting Wi-Fi
