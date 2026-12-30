@@ -214,6 +214,65 @@ void test_thirty_days_of_fetches_refresh_every_week() {
     }
 }
 
+void test_a_patchy_answer_never_replaces_a_complete_week() {
+    const WeekInfo complete = {CUR, NOW, true};
+    TEST_ASSERT_TRUE(shouldReplace(&complete, true));
+    TEST_ASSERT_FALSE(shouldReplace(&complete, false));
+}
+
+void test_anything_replaces_a_missing_or_incomplete_week() {
+    const WeekInfo patchy = {CUR, NOW, false};
+    TEST_ASSERT_TRUE(shouldReplace(nullptr, true));
+    TEST_ASSERT_TRUE(shouldReplace(nullptr, false));
+    TEST_ASSERT_TRUE(shouldReplace(&patchy, true));
+    TEST_ASSERT_TRUE(shouldReplace(&patchy, false));
+}
+
+namespace {
+
+void assertHeld(int32_t first, int32_t last, int64_t now, bool flashWorks) {
+    const WeekRange held = weeksToHold(now, flashWorks);
+    TEST_ASSERT_EQUAL_INT32(first, held.first);
+    TEST_ASSERT_EQUAL_INT32(last, held.last);
+}
+
+}  // namespace
+
+void test_holds_the_weeks_from_13_hours_ago_to_49_hours_ahead() {
+    const int64_t start = CUR * WEEK_S, hour = 3600;
+    assertHeld(CUR - 1, CUR, start, true);
+    assertHeld(CUR - 1, CUR, start + 13 * hour - 1, true);
+    assertHeld(CUR, CUR, start + 13 * hour, true);
+    assertHeld(CUR, CUR, start + WEEK_S - 49 * hour - 1, true);
+    assertHeld(CUR, CUR + 1, start + WEEK_S - 49 * hour, true);
+}
+
+void test_without_flash_the_next_week_is_always_held() {
+    const int64_t start = CUR * WEEK_S;
+    assertHeld(CUR - 1, CUR + 1, start, false);
+    assertHeld(CUR, CUR + 1, start + 3 * 86400, false);
+    assertHeld(CUR, CUR + 1, start + WEEK_S - 1, false);
+}
+
+void test_an_unset_clock_holds_no_real_week() {
+    assertHeld(-1, 0, 5, true);
+}
+
+void test_the_week_in_memory_is_listed_instead_of_its_older_file() {
+    const std::vector<WeekInfo> listed = listWeeks({{CUR, 10, true}, {CUR + 1, 20, true}}, {{CUR, 30, false}});
+    TEST_ASSERT_EQUAL_size_t(2, listed.size());
+    for (const WeekInfo& w : listed) {
+        TEST_ASSERT_EQUAL_INT64(w.week == CUR ? 30 : 20, w.fetchedAt);
+        TEST_ASSERT_EQUAL(w.week != CUR, w.complete);
+    }
+}
+
+void test_lists_weeks_held_only_in_memory_or_only_in_flash() {
+    TEST_ASSERT_EQUAL_size_t(0, listWeeks({}, {}).size());
+    TEST_ASSERT_EQUAL_INT32(CUR, listWeeks({}, {{CUR, 10, true}}).at(0).week);
+    TEST_ASSERT_EQUAL_INT32(CUR, listWeeks({{CUR, 10, true}}, {}).at(0).week);
+}
+
 int main() {
     UNITY_BEGIN();
     RUN_TEST(test_newest_fetch);
@@ -237,5 +296,12 @@ int main() {
     RUN_TEST(test_weeks_past_the_farthest_are_ignored);
     RUN_TEST(test_old_weeks_do_not_count_as_recent_contact);
     RUN_TEST(test_thirty_days_of_fetches_refresh_every_week);
+    RUN_TEST(test_a_patchy_answer_never_replaces_a_complete_week);
+    RUN_TEST(test_anything_replaces_a_missing_or_incomplete_week);
+    RUN_TEST(test_holds_the_weeks_from_13_hours_ago_to_49_hours_ahead);
+    RUN_TEST(test_without_flash_the_next_week_is_always_held);
+    RUN_TEST(test_an_unset_clock_holds_no_real_week);
+    RUN_TEST(test_the_week_in_memory_is_listed_instead_of_its_older_file);
+    RUN_TEST(test_lists_weeks_held_only_in_memory_or_only_in_flash);
     return UNITY_END();
 }

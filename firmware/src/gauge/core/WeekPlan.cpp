@@ -65,3 +65,21 @@ int32_t nextWeek(const std::vector<WeekInfo>& have, int64_t now, int weeksAhead,
     if (candidates.empty()) return NO_WEEK;
     return candidates[failures % candidates.size()];
 }
+
+bool shouldReplace(const WeekInfo* stored, bool newComplete) {
+    return !stored || !stored->complete || newComplete;
+}
+
+WeekRange weeksToHold(int64_t now, bool flashWorks) {
+    WeekRange held = {weekOf(now - SHOW_BEFORE_S), weekOf(now + SHOW_AFTER_S)};
+    if (!flashWorks) held.last = std::max(held.last, weekOf(now) + 1);
+    return held;
+}
+
+std::vector<WeekInfo> listWeeks(const std::vector<WeekInfo>& inFlash, const std::vector<WeekInfo>& inMemory) {
+    std::vector<WeekInfo> all = inMemory;
+    for (const WeekInfo& w : inFlash) {
+        if (!findWeek(inMemory, w.week)) all.push_back(w);
+    }
+    return all;
+}

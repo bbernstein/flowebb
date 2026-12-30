@@ -20,3 +20,21 @@ struct WeekInfo {
 // week that always fails can't block the rest.
 int32_t nextWeek(const std::vector<WeekInfo>& have, int64_t now, int weeksAhead, uint32_t failures);
 int64_t newestFetch(const std::vector<WeekInfo>&);  // 0 if empty
+
+// A patchy answer never replaces a complete week. `stored` is null if there is none.
+bool shouldReplace(const WeekInfo* stored, bool newComplete);
+
+// The time around now that is kept in memory for the screens.
+constexpr int64_t SHOW_BEFORE_S = 13 * 3600;
+constexpr int64_t SHOW_AFTER_S = 49 * 3600;
+
+struct WeekRange {
+    int32_t first, last;  // both included
+};
+
+// The weeks to hold in memory at `now`. Without flash that always includes the
+// week after the current one, because nothing else holds it.
+WeekRange weeksToHold(int64_t now, bool flashWorks);
+// Every week that can be read back, once each. The copy in memory wins: after a
+// failed write, the file is the older one.
+std::vector<WeekInfo> listWeeks(const std::vector<WeekInfo>& inFlash, const std::vector<WeekInfo>& inMemory);
