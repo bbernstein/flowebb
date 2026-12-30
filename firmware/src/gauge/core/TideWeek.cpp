@@ -13,9 +13,10 @@ constexpr size_t MAGIC_LEN = 4;
 constexpr size_t CRC_LEN = 4;
 constexpr size_t TURN_LEN = 7;  // second, height, high
 // How far the water may go the wrong way between two turns, in hundredths of a
-// foot. Good weeks from 10 stations did so by 0.03 ft at most. The rest is room for
-// stations not checked, and for turns that fall between two slots.
-constexpr int MAX_WRONG_WAY = 20;
+// foot. Some stations have only highs and lows, and the backend draws a curve
+// through them. Where neighbouring tides are very unequal, it goes past a turn, by
+// up to about 0.34 ft in simulations.
+constexpr int MAX_WRONG_WAY = 40;
 
 int16_t hundredths(float feet) {
     // Clamped so that no height can read back as NO_HEIGHT.

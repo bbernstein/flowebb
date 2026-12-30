@@ -1,5 +1,6 @@
 #include <unity.h>
 
+#include <algorithm>
 #include <cmath>
 #include <string>
 #include <vector>
@@ -55,6 +56,47 @@ static TideSeries sineSeries(const Sine& c) {
 }
 
 static TideWeek sineWeek(const Sine& c) { return weekOfSeries(sineSeries(c), W); }
+
+// The height at `at` as the backend makes it from highs and lows, for stations
+// without 6-minute heights (interpolateExtremes in backend/internal/tide/service.go).
+static double backendHeight(const std::vector<TideTurn>& turns, int64_t at) {
+    size_t i = 2;
+    while (turns[i].time < at) i++;
+    const TideTurn &before = turns[i - 2], &a = turns[i - 1], &b = turns[i], &after = turns[i + 1];
+    const double gap = (double)(b.time - a.time), t = (at - a.time) / gap;
+    const double slopeA = (b.height - before.height) / (double)(b.time - before.time);
+    const double slopeB = (after.height - a.height) / (double)(after.time - a.time);
+    return (2 * t * t * t - 3 * t * t + 1) * a.height + (t * t * t - 2 * t * t + t) * slopeA * gap +
+           (3 * t * t - 2 * t * t * t) * b.height + (t * t * t - t * t) * slopeB * gap;
+}
+
+// Two highs and two lows a day, all different, with the heights the backend
+// makes from them. Its curve goes a little past some of the turns.
+static TideWeek unequalWeek() {
+    const float heights[] = {8, 6, 7, -1};
+    TideSeries s = series(W);
+    for (int k = -4; k < 36; k++)
+        s.turns.push_back({START + 3600 + k * 22320, heights[(k + 4) % 4], k % 2 == 0, EST});
+    for (TidePoint& p : s.points) p.height = (float)backendHeight(s.turns, p.time);
+    return weekOfSeries(s, W);
+}
+
+// The furthest the water goes the wrong way between two turns, in feet.
+static double worstWrongWay(const TideWeek& w) {
+    double worst = 0;
+    for (size_t k = 0; k + 1 < w.turns.size(); k++) {
+        double rise = 0, fall = 0;
+        for (uint32_t i = 0; i < WEEK_SLOTS; i++) {
+            for (uint32_t j = i; j < WEEK_SLOTS && j * 360 < w.turns[k + 1].second; j++) {
+                if (i * 360 < w.turns[k].second) break;
+                rise = std::max(rise, (w.heights[j] - w.heights[i]) / 100.0);
+                fall = std::max(fall, (w.heights[i] - w.heights[j]) / 100.0);
+            }
+        }
+        worst = std::max(worst, std::min(rise, fall));
+    }
+    return worst;
+}
 
 static bool decode(const std::string& bytes, TideWeek& out) {
     return decodeWeek(reinterpret_cast<const uint8_t*>(bytes.data()), bytes.size(), out);
@@ -267,11 +309,11 @@ void test_missing_turns_make_a_week_incomplete() {
     TEST_ASSERT_FALSE(none.complete());
 }
 
-void test_a_missing_first_or_last_turn_counts_when_the_swing_is_over_a_fifth_of_a_foot() {
+void test_a_missing_first_or_last_turn_counts_when_the_swing_is_over_the_limit() {
     // How far the first turn is from the week's start, and the last from its end,
     // in radians of the sine. The swing between them is 3 * (1 - cos(part)).
-    const double nearTurn = 0.35;  // 0.18 ft
-    const double farTurn = 0.45;   // 0.30 ft; 0.24 at the last slot, 6 minutes before the end
+    const double nearTurn = 0.5;  // 0.37 ft
+    const double farTurn = 0.6;   // 0.52 ft; 0.44 at the last slot, 6 minutes before the end
     const double endPhase = 2 * PI_ * WEEK_S / TWICE_DAILY;
     const double parts[] = {nearTurn, farTurn};
     for (double part : parts) {
@@ -288,10 +330,10 @@ void test_a_missing_first_or_last_turn_counts_when_the_swing_is_over_a_fifth_of_
 }
 
 void test_an_almost_flat_tide_needs_no_turns() {
-    TideWeek w = sineWeek({TWICE_DAILY, 0.09, 0});  // 0.18 ft from low to high
+    TideWeek w = sineWeek({TWICE_DAILY, 0.19, 0});  // 0.38 ft from low to high
     w.turns.clear();
     TEST_ASSERT_TRUE(w.complete());
-    TideWeek more = sineWeek({TWICE_DAILY, 0.11, 0});  // 0.22 ft
+    TideWeek more = sineWeek({TWICE_DAILY, 0.21, 0});  // 0.42 ft
     more.turns.clear();
     TEST_ASSERT_FALSE(more.complete());
 }
@@ -304,6 +346,36 @@ void test_a_turn_between_two_slots_is_no_false_alarm() {
         for (WeekTurn& t : w.turns) t.second += shift;
         TEST_ASSERT_TRUE(w.complete());
     }
+}
+
+void test_heights_made_from_very_unequal_turns_are_no_false_alarm() {
+    const TideWeek whole = unequalWeek();
+    // Or this would no longer test the curve going past a turn.
+    TEST_ASSERT_TRUE(worstWrongWay(whole) > 0.2);
+    TEST_ASSERT_TRUE(worstWrongWay(whole) < 0.4);
+    TEST_ASSERT_TRUE(whole.complete());
+
+    TideWeek w = whole;
+    const size_t lowest = 15;
+    TEST_ASSERT_EQUAL_INT16(-100, w.turns[lowest].height);
+    w.turns.erase(w.turns.begin() + lowest);
+    TEST_ASSERT_FALSE(w.complete());
+}
+
+void test_turns_on_a_slot_or_sharing_one_are_no_false_alarm() {
+    // A high at second 0, then a turn every 6 hours, each exactly on a slot.
+    TideWeek w = sineWeek({43200, 20, PI_ / 2});
+    TEST_ASSERT_EQUAL_UINT32(0, w.turns[0].second);
+    for (const WeekTurn& t : w.turns) TEST_ASSERT_EQUAL_UINT32(0, t.second % 360);
+    TEST_ASSERT_TRUE(w.complete());
+
+    // A tiny dip and rise just after a high, all before the next slot.
+    const WeekTurn high = w.turns[2];
+    TEST_ASSERT_TRUE(high.high);
+    const std::vector<WeekTurn> dip = {{high.second + 60, (int16_t)(high.height - 1), false},
+                                       {high.second + 120, high.height, true}};
+    w.turns.insert(w.turns.begin() + 3, dip.begin(), dip.end());
+    TEST_ASSERT_TRUE(w.complete());
 }
 
 void test_a_week_without_all_its_slots_is_not_complete() {
@@ -326,9 +398,11 @@ int main() {
     RUN_TEST(test_other_stations_week_is_left_out);
     RUN_TEST(test_a_week_with_every_turn_is_complete);
     RUN_TEST(test_missing_turns_make_a_week_incomplete);
-    RUN_TEST(test_a_missing_first_or_last_turn_counts_when_the_swing_is_over_a_fifth_of_a_foot);
+    RUN_TEST(test_a_missing_first_or_last_turn_counts_when_the_swing_is_over_the_limit);
     RUN_TEST(test_an_almost_flat_tide_needs_no_turns);
     RUN_TEST(test_a_turn_between_two_slots_is_no_false_alarm);
+    RUN_TEST(test_heights_made_from_very_unequal_turns_are_no_false_alarm);
+    RUN_TEST(test_turns_on_a_slot_or_sharing_one_are_no_false_alarm);
     RUN_TEST(test_a_week_without_all_its_slots_is_not_complete);
     return UNITY_END();
 }
