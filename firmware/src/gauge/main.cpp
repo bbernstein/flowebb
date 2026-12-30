@@ -299,13 +299,22 @@ static bool readKeys() {
     return shot;
 }
 
-// Does not return.
+// For the settings page and BOOT, where someone is there and asked for it. Does
+// not return.
 static void forgetWifi() {
     // BOOT can be held during the first 10 seconds, before loop() clears this.
     SettingsStore::setShortRuns(0);
     SystemScreens::message(canvas, "Wi-Fi cleared", "Restarting", "for setup");
     canvas.pushSprite(0, 0);
     WifiSetup::forgetAndRestart();
+}
+
+// For three quick restarts, which flickering power can cause in an empty house,
+// so the old network is kept. Does not return.
+static void pairAgain() {
+    SystemScreens::message(canvas, "Set up Wi-Fi", "or wait 15 minutes", "");
+    canvas.pushSprite(0, 0);
+    WifiSetup::pairAgainAndRestart();
 }
 
 static void checkForgetButton() {
@@ -338,7 +347,7 @@ void setup() {
     Serial.println("\nFlowEbb tide gauge");
 
     // First, so that even a very short power-up counts. Saved before anything
-    // can restart, so a forget never repeats.
+    // can restart, so opening pairing never repeats.
     const BootDecision boot = onPowerUp(SettingsStore::shortRuns(), esp_reset_reason() == ESP_RST_POWERON);
     SettingsStore::setShortRuns(boot.shortRuns);
 
@@ -349,7 +358,7 @@ void setup() {
     canvas.setColorDepth(16);
     canvas.setPsram(true);
     if (!canvas.createSprite(SCREEN, SCREEN)) Serial.println("No memory for the screen buffer");
-    if (boot.forgetWifi) forgetWifi();
+    if (boot.forgetWifi) pairAgain();
     SystemScreens::message(canvas, "FlowEbb", "Starting", "");
     canvas.pushSprite(0, 0);
 

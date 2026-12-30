@@ -57,6 +57,14 @@ void test_radio_restarts_after_a_day_without_contact_at_most_daily() {
     TEST_ASSERT_FALSE(radioRestartDue(86400000, 86399999));
 }
 
+void test_pairing_ends_after_fifteen_minutes_only_with_an_old_network() {
+    TEST_ASSERT_FALSE(pairingOver(true, 0));
+    TEST_ASSERT_FALSE(pairingOver(true, 899999));
+    TEST_ASSERT_TRUE(pairingOver(true, 900000));
+    TEST_ASSERT_TRUE(pairingOver(true, UINT32_MAX));
+    TEST_ASSERT_FALSE(pairingOver(false, UINT32_MAX));
+}
+
 int main() {
     UNITY_BEGIN();
     RUN_TEST(test_no_wait_without_a_failure);
@@ -65,5 +73,6 @@ int main() {
     RUN_TEST(test_random_spreads_the_wait_over_the_upper_half);
     RUN_TEST(test_wifi_retries_slow_down_after_ten_minutes);
     RUN_TEST(test_radio_restarts_after_a_day_without_contact_at_most_daily);
+    RUN_TEST(test_pairing_ends_after_fifteen_minutes_only_with_an_old_network);
     return UNITY_END();
 }

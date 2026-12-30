@@ -1,6 +1,6 @@
 #pragma once
 // What the gauge shows: which full-screen state applies, which tide screen is
-// up, and when a run of quick power cycles means "forget the Wi-Fi". Pure
+// up, and when a run of quick power cycles means "set up Wi-Fi again". Pure
 // logic, no Arduino includes, so it runs in the native tests.
 #include <cstdint>
 
@@ -38,7 +38,7 @@ int rotate(Rotation&, const bool* ready, int count, uint32_t nowMs, uint32_t int
 constexpr int QUICK_RESTARTS_TO_FORGET = 3;
 constexpr uint32_t QUICK_RESTART_MS = 10000;
 struct BootDecision {
-    bool forgetWifi;
+    bool forgetWifi;  // open pairing; the old network is kept in case nobody pairs
     int shortRuns;  // value to save now
 };
 BootDecision onPowerUp(int savedShortRuns, bool wasPowerOn);

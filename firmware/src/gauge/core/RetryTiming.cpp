@@ -22,3 +22,7 @@ uint32_t wifiRetryMs(uint32_t offlineMs) { return offlineMs < LONG_OFFLINE_MS ? 
 bool radioRestartDue(uint32_t sinceContactMs, uint32_t sinceRestartMs) {
     return sinceContactMs >= DAY_MS && sinceRestartMs >= DAY_MS;
 }
+
+bool pairingOver(bool hasOldWifi, uint32_t sinceLastAttemptMs) {
+    return hasOldWifi && sinceLastAttemptMs >= PAIRING_LIMIT_MS;
+}
