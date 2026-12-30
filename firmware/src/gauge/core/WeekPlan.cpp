@@ -4,16 +4,12 @@
 
 #include "TideWeek.h"
 
-namespace {
-
 const WeekInfo* findWeek(const std::vector<WeekInfo>& have, int32_t week) {
     for (const WeekInfo& w : have) {
         if (w.week == week) return &w;
     }
     return nullptr;
 }
-
-}  // namespace
 
 int64_t newestFetch(const std::vector<WeekInfo>& have) {
     if (have.empty()) return 0;
@@ -68,6 +64,11 @@ int32_t nextWeek(const std::vector<WeekInfo>& have, int64_t now, int weeksAhead,
 
 bool shouldReplace(const WeekInfo* stored, bool newComplete) {
     return !stored || !stored->complete || newComplete;
+}
+
+bool showAgainDue(int64_t takenAt, int64_t now) {
+    constexpr int64_t HOUR = 3600;
+    return now - takenAt >= HOUR || takenAt - now >= HOUR;
 }
 
 WeekRange weeksToHold(int64_t now, bool flashWorks) {

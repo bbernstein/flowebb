@@ -72,6 +72,10 @@ void civilFromDays(int64_t z, int64_t& y, int& m, int& d) {
     y = yoe + era * 400 + (m <= 2);
 }
 
+bool isContact(ParseResult r) {
+    return r == ParseResult::Ok || r == ParseResult::NoData || r == ParseResult::ApiError;
+}
+
 ParseResult parseTides(const char* json, size_t len, const std::string& stationId, int64_t now,
                        TideSeries& out, ArduinoJson::Allocator* alloc) {
     JsonDocument doc(alloc ? alloc : ArduinoJson::detail::DefaultAllocator::instance());
@@ -151,16 +155,6 @@ int32_t offsetAt(const TideSeries& s, int64_t t, int32_t fallback) {
     if (hi == p.end()) return p.back().offset;
     auto lo = hi - 1;
     return (t - lo->time <= hi->time - t) ? lo->offset : hi->offset;
-}
-
-bool needsRefresh(const TideSeries& s, const std::string& stationId, int64_t now) {
-    if (s.fetchedAt == 0 || s.stationId != stationId) return true;
-    int64_t age = now - s.fetchedAt;
-    // Negative when the clock was set back, so the real age is unknown.
-    if (age < 0 || age >= 12 * HOUR) return true;
-    // A short or patchy answer resets the retry backoff, so wait 15 minutes before
-    // asking again or the device would request tides on every loop pass.
-    return age >= 15 * 60 && (!coversNow(s, now) || s.points.back().time < now + 13 * HOUR);
 }
 
 bool isStale(const TideSeries& s, int64_t now) { return now - s.fetchedAt > 30 * DAY; }

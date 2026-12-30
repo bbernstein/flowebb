@@ -31,6 +31,10 @@ struct TideSeries {
 // ApiError: the API answered with an error. NoAnswer: nothing answered at all.
 enum class ParseResult { Ok, BadJson, ApiError, NoData, NoAnswer };
 
+// FlowEbb itself answered, with tides or without. An answer that can't be read
+// may come from something else, such as a Wi-Fi login page.
+bool isContact(ParseResult);
+
 // Days since 1970-01-01 for a civil date, and back (Howard Hinnant's
 // algorithm). timegm is missing on the device, so dates are converted by
 // arithmetic.
@@ -48,7 +52,6 @@ bool isRising(const TideSeries&, int64_t now);
 bool coversNow(const TideSeries&, int64_t now);  // the height now is known
 int32_t offsetAt(const TideSeries&, int64_t t, int32_t fallback);  // nearest point's offset
 
-bool needsRefresh(const TideSeries&, const std::string& stationId, int64_t now);
 bool isStale(const TideSeries&, int64_t now);  // fetched over 30 days ago
 
 std::string stationLocalIso(int64_t t, int32_t offset);  // "2026-12-16T16:54:00"

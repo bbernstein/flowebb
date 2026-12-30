@@ -273,6 +273,28 @@ void test_lists_weeks_held_only_in_memory_or_only_in_flash() {
     TEST_ASSERT_EQUAL_INT32(CUR, listWeeks({{CUR, 10, true}}, {}).at(0).week);
 }
 
+void test_finds_a_stored_week() {
+    const std::vector<WeekInfo> have = {{CUR, NOW, true}, {CUR + 3, NOW, false}};
+    TEST_ASSERT_EQUAL_PTR(&have[1], findWeek(have, CUR + 3));
+    TEST_ASSERT_NULL(findWeek(have, CUR + 1));
+    TEST_ASSERT_NULL(findWeek({}, CUR));
+}
+
+void test_the_tides_on_screen_are_read_again_every_hour() {
+    TEST_ASSERT_FALSE(showAgainDue(NOW, NOW));
+    TEST_ASSERT_FALSE(showAgainDue(NOW, NOW + 3599));
+    TEST_ASSERT_TRUE(showAgainDue(NOW, NOW + 3600));
+}
+
+// The clock is set some time after power-up, and can be corrected later.
+void test_the_tides_on_screen_are_read_again_when_the_clock_jumps() {
+    TEST_ASSERT_TRUE(showAgainDue(0, NOW));
+    TEST_ASSERT_TRUE(showAgainDue(NOW, NOW + 30 * 86400));
+    TEST_ASSERT_TRUE(showAgainDue(NOW, NOW - 30 * 86400));
+    // The tides reach far enough back for a small correction.
+    TEST_ASSERT_FALSE(showAgainDue(NOW, NOW - 2));
+}
+
 int main() {
     UNITY_BEGIN();
     RUN_TEST(test_newest_fetch);
@@ -303,5 +325,8 @@ int main() {
     RUN_TEST(test_an_unset_clock_holds_no_real_week);
     RUN_TEST(test_the_week_in_memory_is_listed_instead_of_its_older_file);
     RUN_TEST(test_lists_weeks_held_only_in_memory_or_only_in_flash);
+    RUN_TEST(test_finds_a_stored_week);
+    RUN_TEST(test_the_tides_on_screen_are_read_again_every_hour);
+    RUN_TEST(test_the_tides_on_screen_are_read_again_when_the_clock_jumps);
     return UNITY_END();
 }

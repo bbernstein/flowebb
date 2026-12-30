@@ -7,6 +7,7 @@
 #include <esp_wifi.h>
 
 #include "core/ElapsedMs.h"
+#include "core/RetryTiming.h"
 
 // Arduino's event task also reads every finished Wi-Fi scan, and reading empties
 // the list. It often beat Bluetooth setup to it, so the phone app was told there
@@ -20,8 +21,6 @@ extern "C" bool wifi_prov_mgr_wifi_scan_finished(void);
 extern "C" uint16_t wifi_prov_mgr_wifi_scan_result_count(void);
 
 namespace {
-
-const uint32_t RETRY_MS = 30000;
 
 char provName[16];
 char pinText[9];
@@ -64,6 +63,7 @@ void onWiFiEvent(arduino_event_t* event) {
             break;
         case ARDUINO_EVENT_WIFI_STA_DISCONNECTED:
         case ARDUINO_EVENT_WIFI_STA_LOST_IP:
+        case ARDUINO_EVENT_WIFI_STA_STOP:  // the radio was turned off
             linkUp = false;
             break;
         default:
@@ -119,11 +119,15 @@ void loop() {
         return;
     }
     offline.update(ms);
-    if (ms - lastRetry >= RETRY_MS) {
+    if (ms - lastRetry >= wifiRetryMs(offline.ms())) {
         lastRetry = ms;
-        // Not WiFi.begin(), which does nothing while status() still says
-        // "connected". reconnect() always asks the driver to join.
-        WiFi.reconnect();
+        if (WiFi.getMode() == WIFI_OFF) {
+            WiFi.begin();  // restartRadio() could not turn it on again
+        } else {
+            // Not WiFi.begin(), which does nothing while status() still says
+            // "connected". reconnect() always asks the driver to join.
+            WiFi.reconnect();
+        }
     }
 }
 
@@ -145,6 +149,25 @@ void forgetAndRestart() {
     if (err != ESP_OK) Serial.printf("Could not clear Wi-Fi: error %d\n", err);
     delay(1000);
     ESP.restart();
+}
+
+void restartRadio() {
+    if (isPairing || provisioning) return;
+    // Arduino's event task rejoins after a drop by itself, which would turn the
+    // radio on again halfway through this. The wait lets a rejoin that has
+    // already begun finish.
+    WiFi.setAutoReconnect(false);
+    delay(100);
+    if (mdnsUp) MDNS.end();
+    mdnsUp = false;  // loop() starts it again once joined
+    // The driver reads the saved network from flash when it starts again. The
+    // network interface stays, and with it the settings server's port. linkUp
+    // follows the events, so it stays right even if the radio won't turn off.
+    WiFi.mode(WIFI_OFF);
+    delay(100);  // for the last events of the old link
+    WiFi.setAutoReconnect(true);
+    WiFi.begin();
+    lastRetry = millis();
 }
 
 void printScanCheck() {

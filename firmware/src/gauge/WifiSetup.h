@@ -27,6 +27,11 @@ const char* hostName();  // "flowebb-xxxxxx"
 // begin(). Does not return.
 void forgetAndRestart();
 
+// Turns the radio off and on and joins the saved network again, for when nothing
+// has answered in a long time. Keeps the clock and everything on the screen. Does
+// nothing while pairing. Takes a moment; call only from loop().
+void restartRadio();
+
 // Runs the scan the phone app asks for and prints how many networks setup
 // found, never their names. Only while pairing.
 void printScanCheck();

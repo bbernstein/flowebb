@@ -21,12 +21,18 @@ struct WeekInfo {
 int32_t nextWeek(const std::vector<WeekInfo>& have, int64_t now, int weeksAhead, uint32_t failures);
 int64_t newestFetch(const std::vector<WeekInfo>&);  // 0 if empty
 
+// Null if that week isn't in the list. Points into the list.
+const WeekInfo* findWeek(const std::vector<WeekInfo>&, int32_t week);
+
 // A patchy answer never replaces a complete week. `stored` is null if there is none.
 bool shouldReplace(const WeekInfo* stored, bool newComplete);
 
 // The time around now that is kept in memory for the screens.
 constexpr int64_t SHOW_BEFORE_S = 13 * 3600;
 constexpr int64_t SHOW_AFTER_S = 49 * 3600;
+// True an hour after those tides were taken from the store, or when the clock
+// has jumped an hour or more either way, as when it is first set.
+bool showAgainDue(int64_t takenAt, int64_t now);
 
 struct WeekRange {
     int32_t first, last;  // both included
