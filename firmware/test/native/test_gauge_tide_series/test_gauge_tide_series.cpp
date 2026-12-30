@@ -5,6 +5,7 @@
 #include <string>
 
 #include "gauge/core/TideSeries.h"
+#include "gauge/core/TideWeek.h"
 
 // 2026-12-16T09:00:00Z; station-local (UTC-5) is 04:00.
 static const int64_t NOW = 1797411600;
@@ -235,7 +236,7 @@ void test_local_iso() {
 }
 
 void test_request_window() {
-    std::string body = tidesRequestBody("9414290", NOW, EST);
+    std::string body = tidesRequestBody("9414290", NOW - 13 * 3600, NOW + 49 * 3600, EST);
     JsonDocument doc;
     TEST_ASSERT_TRUE(deserializeJson(doc, body) == DeserializationError::Ok);
     TEST_ASSERT_EQUAL_STRING("9414290", doc["variables"]["stationId"].as<const char*>());
@@ -248,6 +249,16 @@ void test_request_window() {
     TEST_ASSERT_TRUE(q.find("$stationId") != std::string::npos);
     TEST_ASSERT_TRUE(q.find("predictions") != std::string::npos);
     TEST_ASSERT_TRUE(q.find("extremes") != std::string::npos);
+}
+
+void test_request_for_a_week() {
+    // NOW's week starts on Thursday 2026-12-10 at 00:00Z, 19:00 the day before at the station.
+    const int64_t start = weekOf(NOW) * WEEK_S;
+    std::string body = tidesRequestBody("9414290", start - 7200, start + WEEK_S + 7200, -18000);
+    JsonDocument doc;
+    TEST_ASSERT_TRUE(deserializeJson(doc, body) == DeserializationError::Ok);
+    TEST_ASSERT_EQUAL_STRING("2026-12-09T17:00:00", doc["variables"]["startDateTime"].as<const char*>());
+    TEST_ASSERT_EQUAL_STRING("2026-12-16T21:00:00", doc["variables"]["endDateTime"].as<const char*>());
 }
 
 void test_height_text() {
@@ -344,6 +355,7 @@ int main() {
     RUN_TEST(test_height_text);
     RUN_TEST(test_local_iso);
     RUN_TEST(test_request_window);
+    RUN_TEST(test_request_for_a_week);
     RUN_TEST(test_no_height_inside_a_hole_in_the_data);
     RUN_TEST(test_the_data_on_both_sides_of_a_hole_still_counts);
     RUN_TEST(test_points_up_to_thirty_minutes_apart_are_joined);

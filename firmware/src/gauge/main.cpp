@@ -17,6 +17,7 @@
 #include "TideClient.h"
 #include "WifiSetup.h"
 #include "core/ChartMath.h"
+#include "core/TideWeek.h"
 #include "core/View.h"
 #include "screens/Screen.h"
 #include "screens/SystemScreens.h"
@@ -117,8 +118,10 @@ static void refreshTides(int64_t now) {
     if (!WifiSetup::online() || !clockSet(now) || !settings.hasStation()) return;
     if (!needsRefresh(tides, settings.station.id, now) || !shouldAttemptFetch(tideBackoff, millis())) return;
 
-    const int32_t offset = offsetAt(tides, now, settings.station.timeZoneOffset);
-    if (TideClient::fetch(settings.station, now, offset, tides) == ParseResult::Ok) {
+    const int32_t week = weekOf(now);
+    TideWeek fetched;
+    if (TideClient::fetchWeek(settings.station, week, now, fetched) == ParseResult::Ok) {
+        tides = seriesFromWeeks({fetched}, week * WEEK_S, (week + 1) * WEEK_S);
         recordFetchSuccess(tideBackoff);
     } else {
         // Unlike the LED device, never restarts: the moon still works.

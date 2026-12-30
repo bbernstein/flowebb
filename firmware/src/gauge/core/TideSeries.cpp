@@ -196,14 +196,14 @@ std::string heightText(float feet) {
     return buf;
 }
 
-std::string tidesRequestBody(const std::string& stationId, int64_t now, int32_t offset) {
+std::string tidesRequestBody(const std::string& stationId, int64_t from, int64_t to, int32_t offset) {
     // The ID goes in as a variable so it can never alter the query text.
     JsonDocument doc;
     doc["operationName"] = "GetTides";
     JsonObject vars = doc["variables"].to<JsonObject>();
     vars["stationId"] = stationId;
-    vars["startDateTime"] = stationLocalIso(now - 13 * HOUR, offset);
-    vars["endDateTime"] = stationLocalIso(now + 49 * HOUR, offset);
+    vars["startDateTime"] = stationLocalIso(from, offset);
+    vars["endDateTime"] = stationLocalIso(to, offset);
     doc["query"] =
         "query GetTides($stationId: ID!, $startDateTime: String!, $endDateTime: String!) {"
         " tides(stationId: $stationId, startDateTime: $startDateTime, endDateTime: $endDateTime) {"

@@ -28,7 +28,8 @@ struct TideSeries {
     int64_t fetchedAt = 0;          // 0 = never
 };
 
-enum class ParseResult { Ok, BadJson, ApiError, NoData };
+// ApiError: the API answered with an error. NoAnswer: nothing answered at all.
+enum class ParseResult { Ok, BadJson, ApiError, NoData, NoAnswer };
 
 // Days since 1970-01-01 for a civil date, and back (Howard Hinnant's
 // algorithm). timegm is missing on the device, so dates are converted by
@@ -53,4 +54,5 @@ bool isStale(const TideSeries&, int64_t now);  // fetched over 30 days ago
 std::string stationLocalIso(int64_t t, int32_t offset);  // "2026-12-16T16:54:00"
 std::string clockText(int64_t t, int32_t offset);        // "4:54pm", "12:05am"
 std::string heightText(float feet);                      // "3.2 ft"; "" for NAN
-std::string tidesRequestBody(const std::string& stationId, int64_t now, int32_t offset);
+// Asks for the tides in [from, to]. `offset` turns both into station time.
+std::string tidesRequestBody(const std::string& stationId, int64_t from, int64_t to, int32_t offset);
