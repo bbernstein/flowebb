@@ -15,7 +15,8 @@ constexpr size_t TURN_LEN = 7;  // second, height, high
 // How far the water may go the wrong way between two turns, in hundredths of a
 // foot. Some stations have only highs and lows, and the backend draws a curve
 // through them. Where neighbouring tides are very unequal, it goes past a turn, by
-// up to about 0.34 ft in simulations.
+// up to about 0.34 ft in simulations. A very large, very unequal tide can exceed
+// the limit, and its week then counts as incomplete.
 constexpr int MAX_WRONG_WAY = 40;
 
 int16_t hundredths(float feet) {

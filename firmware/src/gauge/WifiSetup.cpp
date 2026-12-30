@@ -93,8 +93,13 @@ bool loadOldWifi(wifi_config_t& out) {
     return wifiCopyUsable((const uint8_t*)&out, length, sizeof(out));
 }
 
-// Makes sure flash holds a copy of a network that worked. The driver must be
-// running. False if there is none, or it could not be written.
+void deleteOldWifi() {
+    if (!SettingsStore::deleteOldWifi()) Serial.println("Could not delete the copy of the old Wi-Fi");
+}
+
+// Makes sure flash holds a copy of the network the driver has saved, or an
+// earlier copy. The driver must be running. False if there is none, or it could
+// not be written.
 bool keepOldWifi() {
     wifi_config_t saved, copy;
     // Never replaced: the driver may by now hold details that don't work.
@@ -123,7 +128,7 @@ void goBackToOldWifi() {
                 strncmp((const char*)now.sta.ssid, (const char*)old.sta.ssid, sizeof(old.sta.ssid)) == 0 &&
                 strncmp((const char*)now.sta.password, (const char*)old.sta.password, sizeof(old.sta.password)) == 0;
     if (done) {
-        SettingsStore::deleteOldWifi();
+        deleteOldWifi();
         ESP.restart();
     }
     Serial.println("Could not go back to the old Wi-Fi, trying again later");
@@ -180,7 +185,7 @@ void loop() {
     }
 
     if (isOnline && hasOldWifi) {
-        SettingsStore::deleteOldWifi();
+        deleteOldWifi();
         hasOldWifi = false;
     }
     sinceLastAttempt.update(ms);
@@ -228,7 +233,7 @@ void forgetAndRestart() {
     // The driver must be running, and at boot it isn't yet.
     WiFi.mode(WIFI_STA);
     // First, or a power cut here would bring the forgotten network back.
-    SettingsStore::deleteOldWifi();
+    deleteOldWifi();
     clearDriverAndRestart();
 }
 
@@ -242,6 +247,8 @@ void pairAgainAndRestart() {
 
 void restartRadio() {
     if (isPairing || provisioning) return;
+    // Now, not at the next loop(), or a download could start in between.
+    isOnline = false;
     // Arduino's event task rejoins after a drop by itself, which would turn the
     // radio on again halfway through this. The wait lets a rejoin that has
     // already begun finish.

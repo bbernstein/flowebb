@@ -20,6 +20,10 @@ const uint8_t REG_TIME = 0x00;
 const uint8_t REG_STATUS = 0x0F;
 // A module that stops answering must not hold up the screen.
 const uint16_t TIMEOUT_MS = 10;
+// One failed read must not turn the module off until the next power-up. Without a
+// module this makes the start 0.2 s longer.
+const int FIND_TRIES = 5;
+const uint32_t FIND_PAUSE_MS = 50;
 
 bool found = false;
 std::atomic<bool> synced(false);
@@ -49,9 +53,12 @@ namespace RtcClock {
 
 void begin() {
     uint8_t regs[7], status;
-    found = Wire.begin(SDA_PIN, SCL_PIN);
+    const bool busWorks = Wire.begin(SDA_PIN, SCL_PIN);
     Wire.setTimeOut(TIMEOUT_MS);
-    found = found && readRegs(REG_TIME, regs, sizeof regs) && readRegs(REG_STATUS, &status, 1);
+    for (int i = 0; busWorks && !found && i < FIND_TRIES; i++) {
+        if (i > 0) delay(FIND_PAUSE_MS);
+        found = readRegs(REG_TIME, regs, sizeof regs) && readRegs(REG_STATUS, &status, 1);
+    }
     if (!found) {
         Serial.println("Clock module: not found");
         return;

@@ -51,7 +51,8 @@ void setShortRuns(int n) {
 size_t loadOldWifi(void* out, size_t size) {
     Preferences p;
     if (!p.begin(NS, true)) return 0;
-    size_t length = p.getBytes(KEY_OLD_WIFI, out, size);
+    // Checked first, because reading a missing key logs an error.
+    size_t length = p.isKey(KEY_OLD_WIFI) ? p.getBytes(KEY_OLD_WIFI, out, size) : 0;
     p.end();
     return length;
 }
@@ -64,11 +65,12 @@ bool saveOldWifi(const void* data, size_t size) {
     return written == size;
 }
 
-void deleteOldWifi() {
+bool deleteOldWifi() {
     Preferences p;
-    if (!p.begin(NS, false)) return;
-    p.remove(KEY_OLD_WIFI);
+    if (!p.begin(NS, false)) return false;
+    bool gone = !p.isKey(KEY_OLD_WIFI) || p.remove(KEY_OLD_WIFI);
     p.end();
+    return gone;
 }
 
 }  // namespace SettingsStore

@@ -148,11 +148,26 @@ static void finishDownload(int64_t now) {
     redrawNow = true;
 }
 
+// Safe to call again: does nothing once the task runs. Logs only changes.
+static bool startFetcher() {
+    static bool failed = false;
+    const bool works = TideFetcher::begin();
+    if (!works && !failed) Serial.println("No memory for tide downloads, trying again later");
+    if (works && failed) Serial.println("Tide downloads can start now");
+    failed = !works;
+    return works;
+}
+
 static void startDownload(int64_t now) {
     if (!WifiSetup::online() || !clockSet(now) || !settings.hasStation()) return;
     if (TideFetcher::busy() || !downloadPace.ready(millis())) return;
     const int32_t week = nextWeek(TideStore::weeks(), now, TideStore::weeksAhead(), downloadPace.failures());
-    if (week != NO_WEEK) TideFetcher::start(settings.station, week, now);
+    if (week == NO_WEEK) return;
+    if (!startFetcher()) {
+        downloadPace.ended(false, millis(), esp_random());
+        return;
+    }
+    TideFetcher::start(settings.station, week, now);
 }
 
 // Some faults end only when the Wi-Fi radio starts afresh.
@@ -366,7 +381,7 @@ void setup() {
     // Before Wi-Fi, so that saved tides show without it. Slow on the very first
     // start, when it formats the flash.
     TideStore::begin(settings.station.id, time(nullptr));
-    if (!TideFetcher::begin()) Serial.println("No memory for tide downloads");
+    startFetcher();
     WifiSetup::begin();
 }
 

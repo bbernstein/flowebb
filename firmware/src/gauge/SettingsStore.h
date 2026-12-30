@@ -19,5 +19,5 @@ void setShortRuns(int);
 // It holds the network's name and password: never log or print any of it.
 size_t loadOldWifi(void* out, size_t size);  // bytes read; 0 if none, or if larger than size
 bool saveOldWifi(const void* data, size_t size);
-void deleteOldWifi();
+bool deleteOldWifi();  // true if there is none any more
 }  // namespace SettingsStore

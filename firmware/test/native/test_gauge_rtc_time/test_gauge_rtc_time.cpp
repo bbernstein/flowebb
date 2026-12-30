@@ -71,7 +71,7 @@ void test_rejects_all_ones_and_all_zeros() {
 }
 
 void test_rejects_digits_that_are_not_bcd() {
-    // Each would be in range if read as tens * 10 + units.
+    // All but 0xA0 would be in range if read as tens * 10 + units.
     TEST_ASSERT_FALSE(decodesWith(0, 0x0A));
     TEST_ASSERT_FALSE(decodesWith(1, 0x1F));
     TEST_ASSERT_FALSE(decodesWith(2, 0x0C));
