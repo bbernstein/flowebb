@@ -1,0 +1,61 @@
+#include "WeekPlan.h"
+
+#include <algorithm>
+
+#include "TideWeek.h"
+
+namespace {
+
+const WeekInfo* findWeek(const std::vector<WeekInfo>& have, int32_t week) {
+    for (const WeekInfo& w : have) {
+        if (w.week == week) return &w;
+    }
+    return nullptr;
+}
+
+}  // namespace
+
+int64_t newestFetch(const std::vector<WeekInfo>& have) {
+    if (have.empty()) return 0;
+    int64_t newest = have.front().fetchedAt;
+    for (const WeekInfo& w : have) newest = std::max(newest, w.fetchedAt);
+    return newest;
+}
+
+int32_t nextWeek(const std::vector<WeekInfo>& have, int64_t now, int weeksAhead, uint32_t failures) {
+    const int32_t current = weekOf(now);
+    const int32_t farthest = current + weeksAhead;
+    // Weeks outside the range, such as ones stored under a wrong clock, don't count.
+    std::vector<WeekInfo> kept;
+    for (const WeekInfo& w : have) {
+        if (w.week >= current && w.week <= farthest) kept.push_back(w);
+    }
+
+    std::vector<int32_t> candidates;
+    // The farthest week is left for the refresh turn: all gauges cross into a
+    // new week at the same moment.
+    for (int32_t week = current; week < farthest; week++) {
+        if (!findWeek(kept, week)) candidates.push_back(week);
+    }
+    for (int32_t week = current; week <= current + 1; week++) {
+        const WeekInfo* w = findWeek(kept, week);
+        if (w && !w->complete) candidates.push_back(week);
+    }
+
+    const int64_t newest = newestFetch(kept);
+    if (newest > now || newest <= now - REFRESH_EVERY_S) {
+        if (!findWeek(kept, farthest)) candidates.push_back(farthest);
+        // Oldest first. A time in the future can't be trusted, so it counts as
+        // oldest. Of equally old weeks, the farther one goes first: it has
+        // longest still to be used.
+        std::sort(kept.begin(), kept.end(), [now](const WeekInfo& a, const WeekInfo& b) {
+            const int64_t fa = a.fetchedAt > now ? INT64_MIN : a.fetchedAt;
+            const int64_t fb = b.fetchedAt > now ? INT64_MIN : b.fetchedAt;
+            return fa != fb ? fa < fb : a.week > b.week;
+        });
+        for (const WeekInfo& w : kept) candidates.push_back(w.week);
+    }
+
+    if (candidates.empty()) return NO_WEEK;
+    return candidates[failures % candidates.size()];
+}

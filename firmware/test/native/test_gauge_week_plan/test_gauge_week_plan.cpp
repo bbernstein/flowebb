@@ -1,0 +1,224 @@
+#include <unity.h>
+
+#include <set>
+#include <vector>
+
+#include "gauge/core/TideWeek.h"
+#include "gauge/core/WeekPlan.h"
+
+void setUp() {}
+void tearDown() {}
+
+namespace {
+
+constexpr int32_t CUR = 2900;
+constexpr int64_t NOW = CUR * WEEK_S + 1000;
+constexpr int32_t FAR_WEEK = CUR + WEEKS_AHEAD;
+
+// Complete weeks `first`..`last`, all fetched at the same time.
+std::vector<WeekInfo> stored(int32_t first, int32_t last, int64_t fetchedAt) {
+    std::vector<WeekInfo> have;
+    for (int32_t w = first; w <= last; w++) have.push_back({w, fetchedAt, true});
+    return have;
+}
+
+std::vector<WeekInfo> full(int64_t fetchedAt) { return stored(CUR, FAR_WEEK, fetchedAt); }
+
+WeekInfo& at(std::vector<WeekInfo>& have, int32_t week) {
+    for (WeekInfo& w : have) {
+        if (w.week == week) return w;
+    }
+    TEST_FAIL_MESSAGE("week not stored");
+    return have.front();
+}
+
+void drop(std::vector<WeekInfo>& have, int32_t week) {
+    for (size_t i = 0; i < have.size(); i++) {
+        if (have[i].week == week) {
+            have.erase(have.begin() + i);
+            return;
+        }
+    }
+}
+
+void fetch(std::vector<WeekInfo>& have, int32_t week, int64_t now) {
+    drop(have, week);
+    have.push_back({week, now, true});
+}
+
+int32_t next(const std::vector<WeekInfo>& have, uint32_t failures = 0) {
+    return nextWeek(have, NOW, WEEKS_AHEAD, failures);
+}
+
+}  // namespace
+
+void test_newest_fetch() {
+    TEST_ASSERT_EQUAL_INT64(0, newestFetch({}));
+    TEST_ASSERT_EQUAL_INT64(30, newestFetch({{1, 10, true}, {2, 30, true}, {3, 20, true}}));
+}
+
+void test_fills_an_empty_store_nearest_first_leaving_the_farthest() {
+    std::vector<WeekInfo> have;
+    for (int32_t w = CUR; w < FAR_WEEK; w++) {
+        TEST_ASSERT_EQUAL_INT32(w, next(have));
+        fetch(have, w, NOW);
+    }
+    TEST_ASSERT_EQUAL_INT32(NO_WEEK, next(have));
+}
+
+void test_fetches_the_farthest_on_the_twelve_hour_turn() {
+    std::vector<WeekInfo> have = stored(CUR, FAR_WEEK - 1, NOW);
+    TEST_ASSERT_EQUAL_INT32(NO_WEEK, next(have));
+    TEST_ASSERT_EQUAL_INT32(FAR_WEEK, nextWeek(have, NOW + REFRESH_EVERY_S, WEEKS_AHEAD, 0));
+}
+
+void test_refreshes_the_oldest_after_twelve_hours() {
+    std::vector<WeekInfo> have = full(NOW - REFRESH_EVERY_S + 1);
+    at(have, CUR + 9).fetchedAt = NOW - 30 * 86400;
+    TEST_ASSERT_EQUAL_INT32(NO_WEEK, next(have));
+
+    have = full(NOW - REFRESH_EVERY_S);
+    at(have, CUR + 9).fetchedAt = NOW - 30 * 86400;
+    TEST_ASSERT_EQUAL_INT32(CUR + 9, next(have));
+}
+
+void test_equally_old_weeks_refresh_farthest_first() {
+    std::vector<WeekInfo> have = full(NOW - REFRESH_EVERY_S);
+    TEST_ASSERT_EQUAL_INT32(FAR_WEEK, next(have, 0));
+    TEST_ASSERT_EQUAL_INT32(FAR_WEEK - 1, next(have, 1));
+}
+
+void test_incomplete_current_and_next_weeks_come_before_refreshing() {
+    std::vector<WeekInfo> have = full(NOW - REFRESH_EVERY_S);
+    at(have, CUR).complete = false;
+    at(have, CUR + 1).complete = false;
+    TEST_ASSERT_EQUAL_INT32(CUR, next(have, 0));
+    TEST_ASSERT_EQUAL_INT32(CUR + 1, next(have, 1));
+}
+
+void test_incomplete_current_week_is_refetched_without_waiting() {
+    std::vector<WeekInfo> have = full(NOW);
+    at(have, CUR).complete = false;
+    TEST_ASSERT_EQUAL_INT32(CUR, next(have));
+}
+
+void test_incomplete_weeks_further_out_wait_their_turn() {
+    std::vector<WeekInfo> have = full(NOW);
+    at(have, CUR + 2).complete = false;
+    TEST_ASSERT_EQUAL_INT32(NO_WEEK, next(have));
+}
+
+void test_failures_rotate_through_missing_weeks() {
+    std::vector<WeekInfo> have = full(NOW);
+    drop(have, CUR + 3);
+    drop(have, CUR + 5);
+    TEST_ASSERT_EQUAL_INT32(CUR + 3, next(have, 0));
+    TEST_ASSERT_EQUAL_INT32(CUR + 5, next(have, 1));
+    TEST_ASSERT_EQUAL_INT32(CUR + 3, next(have, 2));
+}
+
+void test_a_week_that_always_fails_does_not_block_refreshing_the_others() {
+    std::vector<WeekInfo> have = full(NOW - REFRESH_EVERY_S);
+    std::set<int32_t> tried = {next(have, 0), next(have, 1), next(have, 2)};
+    TEST_ASSERT_EQUAL_size_t(3, tried.size());
+}
+
+void test_missing_farthest_that_fails_gives_way_to_the_oldest() {
+    std::vector<WeekInfo> have = stored(CUR, FAR_WEEK - 1, NOW - REFRESH_EVERY_S);
+    at(have, CUR + 7).fetchedAt = NOW - 2 * REFRESH_EVERY_S;
+    TEST_ASSERT_EQUAL_INT32(FAR_WEEK, next(have, 0));
+    TEST_ASSERT_EQUAL_INT32(CUR + 7, next(have, 1));
+}
+
+void test_any_failure_count_picks_a_week() {
+    std::vector<WeekInfo> have = full(NOW);
+    drop(have, CUR + 3);
+    drop(have, CUR + 5);
+    TEST_ASSERT_EQUAL_INT32(CUR + 5, next(have, UINT32_MAX));
+}
+
+// The clock was ahead when these were stored, then was corrected.
+void test_fetch_times_in_the_future_are_refetched_once_each() {
+    std::vector<WeekInfo> have = full(NOW + 86400);
+    int fetches = 0;
+    for (int32_t w = next(have); w != NO_WEEK && fetches <= 58; w = next(have)) {
+        fetch(have, w, NOW);
+        fetches++;
+    }
+    TEST_ASSERT_EQUAL_INT(58, fetches);
+}
+
+void test_a_future_fetch_time_counts_as_oldest() {
+    std::vector<WeekInfo> have = full(NOW - REFRESH_EVERY_S);
+    at(have, CUR + 4).fetchedAt = NOW + 1;
+    TEST_ASSERT_EQUAL_INT32(CUR + 4, next(have));
+}
+
+void test_without_flash_only_one_week_ahead_is_kept() {
+    std::vector<WeekInfo> have = {{CUR, NOW, true}};
+    TEST_ASSERT_EQUAL_INT32(NO_WEEK, nextWeek(have, NOW, 1, 0));
+    TEST_ASSERT_EQUAL_INT32(NO_WEEK, nextWeek(have, NOW + REFRESH_EVERY_S - 1, 1, 0));
+    TEST_ASSERT_EQUAL_INT32(CUR + 1, nextWeek(have, NOW + REFRESH_EVERY_S, 1, 0));
+}
+
+void test_weeks_before_the_current_one_are_ignored() {
+    std::vector<WeekInfo> have = full(NOW);
+    have.push_back({CUR - 1, NOW - 90 * 86400, false});
+    TEST_ASSERT_EQUAL_INT32(NO_WEEK, next(have));
+    for (WeekInfo& w : have) {
+        if (w.week >= CUR) w.fetchedAt = NOW - REFRESH_EVERY_S;
+    }
+    TEST_ASSERT_EQUAL_INT32(FAR_WEEK, next(have));
+}
+
+// Stored under a wrong clock: it must not keep the refresh turn open.
+void test_weeks_past_the_farthest_are_ignored() {
+    std::vector<WeekInfo> have = full(NOW);
+    have.push_back({CUR + 1000, NOW + 1000 * WEEK_S, false});
+    TEST_ASSERT_EQUAL_INT32(NO_WEEK, next(have));
+}
+
+void test_old_weeks_do_not_count_as_recent_contact() {
+    std::vector<WeekInfo> have = full(NOW - REFRESH_EVERY_S);
+    have.push_back({CUR - 1, NOW, true});
+    TEST_ASSERT_EQUAL_INT32(FAR_WEEK, next(have));
+}
+
+void test_thirty_days_of_fetches_refresh_every_week() {
+    std::vector<WeekInfo> have = full(NOW - REFRESH_EVERY_S);
+    std::set<int32_t> fetched;
+    const int64_t end = NOW + 30 * 86400;
+    for (int64_t now = NOW; now <= end; now += 3600) {
+        const int32_t w = nextWeek(have, now, WEEKS_AHEAD, 0);
+        if (w == NO_WEEK) continue;
+        fetch(have, w, now);
+        fetched.insert(w);
+    }
+    for (int32_t w = weekOf(end); w <= weekOf(end) + WEEKS_AHEAD; w++) {
+        TEST_ASSERT_EQUAL_size_t(1, fetched.count(w));
+    }
+}
+
+int main() {
+    UNITY_BEGIN();
+    RUN_TEST(test_newest_fetch);
+    RUN_TEST(test_fills_an_empty_store_nearest_first_leaving_the_farthest);
+    RUN_TEST(test_fetches_the_farthest_on_the_twelve_hour_turn);
+    RUN_TEST(test_refreshes_the_oldest_after_twelve_hours);
+    RUN_TEST(test_equally_old_weeks_refresh_farthest_first);
+    RUN_TEST(test_incomplete_current_and_next_weeks_come_before_refreshing);
+    RUN_TEST(test_incomplete_current_week_is_refetched_without_waiting);
+    RUN_TEST(test_incomplete_weeks_further_out_wait_their_turn);
+    RUN_TEST(test_failures_rotate_through_missing_weeks);
+    RUN_TEST(test_a_week_that_always_fails_does_not_block_refreshing_the_others);
+    RUN_TEST(test_missing_farthest_that_fails_gives_way_to_the_oldest);
+    RUN_TEST(test_any_failure_count_picks_a_week);
+    RUN_TEST(test_fetch_times_in_the_future_are_refetched_once_each);
+    RUN_TEST(test_a_future_fetch_time_counts_as_oldest);
+    RUN_TEST(test_without_flash_only_one_week_ahead_is_kept);
+    RUN_TEST(test_weeks_before_the_current_one_are_ignored);
+    RUN_TEST(test_weeks_past_the_farthest_are_ignored);
+    RUN_TEST(test_old_weeks_do_not_count_as_recent_contact);
+    RUN_TEST(test_thirty_days_of_fetches_refresh_every_week);
+    return UNITY_END();
+}
