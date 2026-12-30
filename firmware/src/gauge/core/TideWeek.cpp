@@ -12,6 +12,10 @@ constexpr char MAGIC[] = "FEW1";
 constexpr size_t MAGIC_LEN = 4;
 constexpr size_t CRC_LEN = 4;
 constexpr size_t TURN_LEN = 7;  // second, height, high
+// How far the water may go the wrong way between two turns, in hundredths of a
+// foot. 0.5 ft leaves room for turns that fall between two slots and for stations
+// whose heights are estimated. A smaller swing hardly shows on the screen.
+constexpr int MAX_WRONG_WAY = 50;
 
 int16_t hundredths(float feet) {
     // Clamped so that no height can read back as NO_HEIGHT.
@@ -69,7 +73,32 @@ int32_t weekOf(int64_t t) {
 }
 
 bool TideWeek::complete() const {
-    return std::find(heights.begin(), heights.end(), NO_HEIGHT) == heights.end();
+    if (heights.size() != (size_t)WEEK_SLOTS) return false;
+    // Between two turns the water only rises or only falls. Doing both means a
+    // turn is missing. The time between turns can't tell: some places have one
+    // tide a day.
+    size_t next = 0;  // the first turn after this slot
+    int low = heights[0], high = heights[0];  // since the last turn
+    int rise = 0, fall = 0;
+    for (size_t i = 0; i < heights.size(); i++) {
+        const int h = heights[i];
+        if (h == NO_HEIGHT) return false;
+        bool passedTurn = false;
+        while (next < turns.size() && turns[next].second <= i * SLOT_S) {
+            next++;
+            passedTurn = true;
+        }
+        if (passedTurn) {
+            low = high = h;
+            rise = fall = 0;
+        }
+        low = std::min(low, h);
+        high = std::max(high, h);
+        rise = std::max(rise, h - low);
+        fall = std::max(fall, high - h);
+        if (rise > MAX_WRONG_WAY && fall > MAX_WRONG_WAY) return false;
+    }
+    return true;
 }
 
 bool weekFromSeries(const TideSeries& s, int32_t week, TideWeek& out) {

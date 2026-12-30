@@ -33,6 +33,29 @@ static TideWeek weekOfSeries(const TideSeries& s, int32_t week) {
     return w;
 }
 
+// Tides that rise and fall as a sine, with every high and low. `phase` is where
+// in the sine the week starts, and `amp` is half the range.
+struct Sine {
+    double period, amp, phase;
+};
+static const double PI_ = 3.14159265358979;
+static const double TWICE_DAILY = 44712, ONCE_DAILY = 89424;
+
+static TideSeries sineSeries(const Sine& c) {
+    TideSeries s = series(W);
+    for (TidePoint& p : s.points)
+        p.height = (float)(c.amp * sin(2 * PI_ * (double)(p.time - START) / c.period + c.phase));
+    for (int k = -5; k < 40; k++) {
+        const double at = (PI_ / 2 + k * PI_ - c.phase) / (2 * PI_) * c.period;
+        const bool high = k % 2 == 0;
+        // The API gives turns to the minute.
+        s.turns.push_back({START + (int64_t)std::lround(at / 60) * 60, (float)(high ? c.amp : -c.amp), high, EST});
+    }
+    return s;
+}
+
+static TideWeek sineWeek(const Sine& c) { return weekOfSeries(sineSeries(c), W); }
+
 static bool decode(const std::string& bytes, TideWeek& out) {
     return decodeWeek(reinterpret_cast<const uint8_t*>(bytes.data()), bytes.size(), out);
 }
@@ -60,7 +83,6 @@ void test_round_trip() {
     const TideWeek w = roundTrip(weekOfSeries(s, W));
     TEST_ASSERT_EQUAL_INT32(W, w.week);
     TEST_ASSERT_EQUAL(WEEK_SLOTS, (int)w.heights.size());
-    TEST_ASSERT_TRUE(w.complete());
 
     const TideSeries back = seriesFromWeeks({w}, START, START + WEEK_S - 1);
     TEST_ASSERT_EQUAL_STRING("9414290", back.stationId.c_str());
@@ -109,9 +131,11 @@ void test_clock_change_inside_the_week() {
 
 void test_hole_stays_a_hole() {
     const int64_t from = START + 2 * 86400, to = from + 86400;
+    const TideSeries whole = sineSeries({TWICE_DAILY, 3, 0});
     TideSeries s;
     s.stationId = "9414290";
-    for (const TidePoint& p : series(W).points) {
+    s.turns = whole.turns;  // so that only the hole makes it incomplete
+    for (const TidePoint& p : whole.points) {
         if (p.time < from || p.time >= to) s.points.push_back(p);
     }
     const TideWeek w = roundTrip(weekOfSeries(s, W));
@@ -212,6 +236,83 @@ void test_other_stations_week_is_left_out() {
     TEST_ASSERT_TRUE(seriesFromWeeks({}, START, START + WEEK_S).points.empty());
 }
 
+void test_a_week_with_every_turn_is_complete() {
+    const TideWeek w = sineWeek({TWICE_DAILY, 3, 0});
+    TEST_ASSERT_EQUAL(27, (int)w.turns.size());
+    TEST_ASSERT_TRUE(w.complete());
+    TEST_ASSERT_TRUE(roundTrip(w).complete());
+    TEST_ASSERT_TRUE(sineWeek({ONCE_DAILY, 1, 1}).complete());
+}
+
+void test_missing_turns_make_a_week_incomplete() {
+    const TideWeek whole = sineWeek({TWICE_DAILY, 3, 0});
+
+    // Any single one but the first and last, which have their own test.
+    for (size_t i = 1; i + 1 < whole.turns.size(); i++) {
+        TideWeek w = whole;
+        w.turns.erase(w.turns.begin() + i);
+        TEST_ASSERT_FALSE(w.complete());
+    }
+
+    TideWeek day = whole;
+    day.turns.clear();
+    for (const WeekTurn& t : whole.turns) {
+        if (t.second / 86400 != 3) day.turns.push_back(t);
+    }
+    TEST_ASSERT_TRUE(day.turns.size() <= whole.turns.size() - 3);
+    TEST_ASSERT_FALSE(day.complete());
+
+    TideWeek none = whole;
+    none.turns.clear();
+    TEST_ASSERT_FALSE(none.complete());
+}
+
+void test_a_missing_first_or_last_turn_counts_when_the_swing_is_over_half_a_foot() {
+    // How far the first turn is from the week's start, and the last from its end,
+    // in radians of the sine. The swing between them is 3 * (1 - cos(part)).
+    const double nearTurn = 0.5;  // 0.37 ft
+    const double farTurn = 0.7;   // 0.71 ft
+    const double endPhase = 2 * PI_ * WEEK_S / TWICE_DAILY;
+    const double parts[] = {nearTurn, farTurn};
+    for (double part : parts) {
+        TideWeek first = sineWeek({TWICE_DAILY, 3, PI_ / 2 - part});
+        TEST_ASSERT_TRUE(first.complete());
+        first.turns.erase(first.turns.begin());
+        TEST_ASSERT_EQUAL(part == nearTurn, first.complete());
+
+        TideWeek last = sineWeek({TWICE_DAILY, 3, fmod(PI_ / 2 + part - endPhase, 2 * PI_)});
+        TEST_ASSERT_TRUE(last.complete());
+        last.turns.pop_back();
+        TEST_ASSERT_EQUAL(part == nearTurn, last.complete());
+    }
+}
+
+void test_an_almost_flat_tide_needs_no_turns() {
+    TideWeek w = sineWeek({TWICE_DAILY, 0.24, 0});  // 0.48 ft from low to high
+    w.turns.clear();
+    TEST_ASSERT_TRUE(w.complete());
+    TideWeek more = sineWeek({TWICE_DAILY, 0.26, 0});
+    more.turns.clear();
+    TEST_ASSERT_FALSE(more.complete());
+}
+
+// The biggest tides move fastest, so a turn a few minutes off shows most there.
+void test_a_turn_between_two_slots_is_no_false_alarm() {
+    const TideWeek whole = sineWeek({TWICE_DAILY, 20, 1});
+    for (int shift = -359; shift <= 359; shift += 1) {
+        TideWeek w = whole;
+        for (WeekTurn& t : w.turns) t.second += shift;
+        TEST_ASSERT_TRUE(w.complete());
+    }
+}
+
+void test_a_week_without_all_its_slots_is_not_complete() {
+    TEST_ASSERT_FALSE(TideWeek().complete());
+    TideWeek w = sineWeek({TWICE_DAILY, 3, 0});
+    w.heights.pop_back();
+    TEST_ASSERT_FALSE(w.complete());
+}
+
 int main() {
     UNITY_BEGIN();
     RUN_TEST(test_week_of);
@@ -223,5 +324,11 @@ int main() {
     RUN_TEST(test_bad_layout_with_a_good_checksum_is_refused);
     RUN_TEST(test_two_weeks_join);
     RUN_TEST(test_other_stations_week_is_left_out);
+    RUN_TEST(test_a_week_with_every_turn_is_complete);
+    RUN_TEST(test_missing_turns_make_a_week_incomplete);
+    RUN_TEST(test_a_missing_first_or_last_turn_counts_when_the_swing_is_over_half_a_foot);
+    RUN_TEST(test_an_almost_flat_tide_needs_no_turns);
+    RUN_TEST(test_a_turn_between_two_slots_is_no_false_alarm);
+    RUN_TEST(test_a_week_without_all_its_slots_is_not_complete);
     return UNITY_END();
 }

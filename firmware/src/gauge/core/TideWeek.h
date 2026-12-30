@@ -29,7 +29,9 @@ struct TideWeek {
     std::vector<int16_t> heights;               // WEEK_SLOTS long, hundredths of a foot
     std::vector<WeekTurn> turns;
 
-    bool complete() const;  // no NO_HEIGHT
+    // Every slot has a height, and the heights show no high or low that is
+    // missing from `turns`: the API can leave out either.
+    bool complete() const;
 };
 
 // False if the series has no height at all inside the week.
