@@ -35,11 +35,12 @@ Go Lambda (backend/)  ── GraphQL at api.flowebb.com/graphql
         └──────────────► ESP32 device (firmware/): wakes, polls the same
                           endpoint over Wi-Fi, sets LED color, deep-sleeps
         │
-        └──────────────► Tide gauge (firmware/src/gauge/): stays on Wi-Fi, asks
-                          for tides and shows the chart and moon on a round
-                          LCD; also serves a settings page (station, screens)
-                          to a phone on the same Wi-Fi, and passes the station
-                          list through from the API (ADR 0049)
+        └──────────────► Tide gauge (firmware/src/gauge/): downloads tides week
+                          by week, stores 13 months in its flash, and shows the
+                          chart and moon on a round LCD, with or without Wi-Fi;
+                          also serves a settings page (station, screens) to a
+                          phone on the same Wi-Fi, and passes the station list
+                          through from the API (ADR 0049, 0052)
 ```
 
 The API exposes two queries: `stations(lat, lon, limit)` and

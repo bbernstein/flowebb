@@ -30,6 +30,11 @@ updated rarely, so they cannot follow API changes.
   do not remove or rename these.
 - The server owns tide prediction. The device does no tide computation.
 
+**Note (2026-12-30):** since [0052](0052-gauge-offline-season.md) the gauge asks
+for one week at a time, with 2 hours added at each end, for the current week and
+up to 57 weeks ahead. The fields are the same. The API must keep answering for
+dates that far ahead.
+
 ## Alternatives rejected
 
 - Computing tides on the device, or keeping the older REST endpoint: not

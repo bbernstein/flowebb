@@ -1,8 +1,15 @@
 # 0049: The tide gauge is a second build in firmware/, set up over Bluetooth and a settings page on the device
 
-**Status:** Accepted
+**Status:** Accepted (amended by 0052)
 
 **Date:** 2026-12-16
+
+**Note (2026-12-30):** [0052](0052-gauge-offline-season.md) replaces three parts
+of this record. Tide data is now stored for 13 months ("Tide data"). Three quick
+restarts keep the old Wi-Fi for when nobody pairs ("Three quick restarts clear
+the Wi-Fi"). Tides download in their own task, so only the station list still
+makes the loop wait ("The loop waits"). The gauge also no longer uses
+`FetchBackoff`.
 
 ## Context
 
