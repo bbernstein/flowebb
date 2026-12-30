@@ -28,8 +28,8 @@ section says "gauge", it is about the LED device.
 | `src/models/`, `src/storage/`, `src/utils/` | tide data model, Preferences storage, helpers |
 | `src/config/config.h` | station ID, location, timing, LED settings (committed) |
 | `src/config/wifi_credentials.h.template` | template for Wi-Fi credentials and `TIDE_API_ENDPOINT` |
-| `src/gauge/` | the tide gauge: its own `main.cpp`, Wi-Fi setup (`WifiSetup.*`), settings server and flash storage, tide client |
-| `src/gauge/core/` | gauge logic with no Arduino or LovyanGFX includes, tested on the Mac: `chooseView`, request reader, settings and tide parsing, moon and moon picture, chart maths |
+| `src/gauge/` | the tide gauge: its own `main.cpp`, Wi-Fi setup (`WifiSetup.*`), settings server and storage (`SettingsStore.*`), tide client, background downloads (`TideFetcher.*`), weeks of tides in flash (`TideStore.*`), optional clock module (`RtcClock.*`) |
+| `src/gauge/core/` | gauge logic with no Arduino or LovyanGFX includes, tested on the Mac: `chooseView`, request reader, settings and tide parsing, moon and moon picture, chart maths, week storage format, download planning and pacing, retry timing, clock module registers, the old Wi-Fi copy check |
 | `src/gauge/screens/` | what each screen draws (tide, moon, system messages) |
 | `src/gauge/web/` | the settings page and its search code, embedded in the firmware |
 | `tools/gauge_screenshot.py` | saves what the gauge LCD shows as a PNG |
@@ -78,7 +78,8 @@ not build the ESP32 image, so run `pio run` yourself before reporting.
 - Gauge: it reads the same `tides` fields, and also `predictions { timestamp localTime height }`,
   `extremes { localTime }` and `stations { id name state latitude timeZoneOffset }`
   from `stations(lat: 0, lon: 0, limit: 5000)`. It relies on `limit: 5000`
-  returning every station. Do not break these either
+  returning every station. It asks for one week at a time (plus 2 hours each
+  side), up to 57 weeks ahead. Do not break these either
   ([0026](../docs/decisions/0026-device-graphql-contract.md)).
 - Gauge: `src/gauge/core/` must not include `Arduino.h` or LovyanGFX. Gauge
   code must compile as C++11 (the device build), though native tests are C++17.
@@ -115,6 +116,7 @@ Key decisions:
 - [0027: Deep sleep must keep a programming-mode escape (GPIO0)](../docs/decisions/0027-deep-sleep-programming-guard.md)
 - [0022: Firmware is split into config, models, services, storage, display and utils](../docs/decisions/0022-firmware-module-layout.md)
 - [0049: The tide gauge is a second build in firmware/, set up over Bluetooth and a settings page on the device](../docs/decisions/0049-gauge-round-display-firmware.md)
+- [0052: The tide gauge stores 13 months of tides and runs without Wi-Fi](../docs/decisions/0052-gauge-offline-season.md)
 - [0037: Firmware logic is unit-tested on the host through a native PlatformIO env](../docs/decisions/0037-firmware-host-unit-tests.md)
 - [0032: Battery power: 2xAA through a boost converter, sized by duty cycle](../docs/decisions/0032-battery-power-budget.md)
 - [0039: Firmware backs off failed fetches and rejects bad cached data](../docs/decisions/0039-firmware-fetch-backoff-and-cache-validation.md)

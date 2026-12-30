@@ -12,7 +12,8 @@ data, 0 for the normal screens. The pairing screen is captured with PIN
 00000000, never the real one.
 
 A restart may count as unplugging. Three in a row within 10 seconds of starting
-clear the saved Wi-Fi, so don't stop this script early over and over.
+open Wi-Fi pairing (the old Wi-Fi comes back after 15 minutes if nobody pairs),
+so don't stop this script early over and over.
 """
 import struct
 import sys
