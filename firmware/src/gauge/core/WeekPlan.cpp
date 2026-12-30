@@ -18,6 +18,14 @@ int64_t newestFetch(const std::vector<WeekInfo>& have) {
     return newest;
 }
 
+int64_t newestFetchUpTo(const std::vector<WeekInfo>& have, int64_t now) {
+    int64_t newest = 0;
+    for (const WeekInfo& w : have) {
+        if (w.fetchedAt <= now) newest = std::max(newest, w.fetchedAt);
+    }
+    return newest;
+}
+
 int32_t nextWeek(const std::vector<WeekInfo>& have, int64_t now, int weeksAhead, uint32_t failures) {
     const int32_t current = weekOf(now);
     const int32_t farthest = current + weeksAhead;

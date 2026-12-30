@@ -21,6 +21,10 @@ struct WeekInfo {
 int32_t nextWeek(const std::vector<WeekInfo>& have, int64_t now, int weeksAhead, uint32_t failures);
 int64_t newestFetch(const std::vector<WeekInfo>&);  // 0 if empty
 
+// For "how long since the last download". A time after `now` was stored under a
+// wrong clock and says nothing. 0 if there is no other.
+int64_t newestFetchUpTo(const std::vector<WeekInfo>&, int64_t now);
+
 // Null if that week isn't in the list. Points into the list.
 const WeekInfo* findWeek(const std::vector<WeekInfo>&, int32_t week);
 

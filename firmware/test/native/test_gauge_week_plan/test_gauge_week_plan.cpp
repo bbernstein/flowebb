@@ -57,6 +57,14 @@ void test_newest_fetch() {
     TEST_ASSERT_EQUAL_INT64(30, newestFetch({{1, 10, true}, {2, 30, true}, {3, 20, true}}));
 }
 
+// Otherwise a gauge whose clock was once ahead would not warn about old tides.
+void test_newest_fetch_up_to_now_ignores_later_ones() {
+    TEST_ASSERT_EQUAL_INT64(0, newestFetchUpTo({}, 25));
+    TEST_ASSERT_EQUAL_INT64(20, newestFetchUpTo({{1, 10, true}, {2, 26, true}, {3, 20, false}}, 25));
+    TEST_ASSERT_EQUAL_INT64(25, newestFetchUpTo({{1, 10, true}, {2, 25, true}}, 25));
+    TEST_ASSERT_EQUAL_INT64(0, newestFetchUpTo({{1, 26, true}}, 25));
+}
+
 void test_fills_an_empty_store_nearest_first_leaving_the_farthest() {
     std::vector<WeekInfo> have;
     for (int32_t w = CUR; w < FAR_WEEK; w++) {
@@ -298,6 +306,7 @@ void test_the_tides_on_screen_are_read_again_when_the_clock_jumps() {
 int main() {
     UNITY_BEGIN();
     RUN_TEST(test_newest_fetch);
+    RUN_TEST(test_newest_fetch_up_to_now_ignores_later_ones);
     RUN_TEST(test_fills_an_empty_store_nearest_first_leaving_the_farthest);
     RUN_TEST(test_fetches_the_farthest_on_the_twelve_hour_turn);
     RUN_TEST(test_refreshes_the_oldest_after_twelve_hours);
