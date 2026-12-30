@@ -42,7 +42,13 @@ int32_t nextWeek(const std::vector<WeekInfo>& have, int64_t now, int weeksAhead,
         if (w && !w->complete) candidates.push_back(week);
     }
 
-    const int64_t newest = newestFetch(kept);
+    // Only complete weeks count here. An incomplete one is replaced on every
+    // retry, and would keep the refresh from ever coming due.
+    std::vector<WeekInfo> complete;
+    for (const WeekInfo& w : kept) {
+        if (w.complete) complete.push_back(w);
+    }
+    const int64_t newest = newestFetch(complete);
     if (newest > now || newest <= now - REFRESH_EVERY_S) {
         if (!findWeek(kept, farthest)) candidates.push_back(farthest);
         // Oldest first. A time in the future can't be trusted, so it counts as

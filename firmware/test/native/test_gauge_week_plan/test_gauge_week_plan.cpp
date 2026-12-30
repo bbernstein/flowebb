@@ -102,6 +102,21 @@ void test_incomplete_current_week_is_refetched_without_waiting() {
     TEST_ASSERT_EQUAL_INT32(CUR, next(have));
 }
 
+// An incomplete week is replaced on every retry, so its fetch time stays fresh.
+void test_retrying_an_incomplete_week_does_not_put_off_refreshing() {
+    std::vector<WeekInfo> have = full(NOW - REFRESH_EVERY_S);
+    at(have, CUR) = {CUR, NOW, false};
+    TEST_ASSERT_EQUAL_INT32(CUR, next(have, 0));
+    TEST_ASSERT_EQUAL_INT32(FAR_WEEK, next(have, 1));
+}
+
+void test_incomplete_week_is_the_only_fetch_while_the_others_are_fresh() {
+    std::vector<WeekInfo> have = full(NOW);
+    at(have, CUR).complete = false;
+    TEST_ASSERT_EQUAL_INT32(CUR, next(have, 0));
+    TEST_ASSERT_EQUAL_INT32(CUR, next(have, 1));
+}
+
 void test_incomplete_weeks_further_out_wait_their_turn() {
     std::vector<WeekInfo> have = full(NOW);
     at(have, CUR + 2).complete = false;
@@ -208,6 +223,8 @@ int main() {
     RUN_TEST(test_equally_old_weeks_refresh_farthest_first);
     RUN_TEST(test_incomplete_current_and_next_weeks_come_before_refreshing);
     RUN_TEST(test_incomplete_current_week_is_refetched_without_waiting);
+    RUN_TEST(test_retrying_an_incomplete_week_does_not_put_off_refreshing);
+    RUN_TEST(test_incomplete_week_is_the_only_fetch_while_the_others_are_fresh);
     RUN_TEST(test_incomplete_weeks_further_out_wait_their_turn);
     RUN_TEST(test_failures_rotate_through_missing_weeks);
     RUN_TEST(test_a_week_that_always_fails_does_not_block_refreshing_the_others);
