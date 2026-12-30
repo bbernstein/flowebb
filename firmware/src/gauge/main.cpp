@@ -180,6 +180,9 @@ static void draw(const Frame& frame, const ScreenContext& ctx, const char* shown
         case View::GettingTime:
             SystemScreens::message(canvas, "Getting the time", "", "");
             break;
+        case View::NeedsInternet:
+            SystemScreens::message(canvas, "Can't get the time", "Needs the internet", "Trying again");
+            break;
         case View::SettingsReminder:
             drawSettingsLink("Settings");
             break;

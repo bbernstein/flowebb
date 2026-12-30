@@ -42,7 +42,7 @@ bool coversNow(const TideSeries&, int64_t now);  // the height now is known
 int32_t offsetAt(const TideSeries&, int64_t t, int32_t fallback);  // nearest point's offset
 
 bool needsRefresh(const TideSeries&, const std::string& stationId, int64_t now);
-bool isStale(const TideSeries&, int64_t now);  // fetched over 24 h ago
+bool isStale(const TideSeries&, int64_t now);  // fetched over 30 days ago
 
 std::string stationLocalIso(int64_t t, int32_t offset);  // "2026-12-16T16:54:00"
 std::string clockText(int64_t t, int32_t offset);        // "4:54pm", "12:05am"

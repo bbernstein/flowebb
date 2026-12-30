@@ -211,10 +211,10 @@ void test_refresh_rule() {
     TEST_ASSERT_TRUE(needsRefresh(edge, "9414290", NOW + 901));
 }
 
-void test_stale_after_24_hours() {
+void test_stale_after_30_days() {
     TideSeries s = makeSeries();
-    TEST_ASSERT_FALSE(isStale(s, NOW + 24 * 3600));
-    TEST_ASSERT_TRUE(isStale(s, NOW + 24 * 3600 + 1));
+    TEST_ASSERT_FALSE(isStale(s, NOW + 30 * 86400));
+    TEST_ASSERT_TRUE(isStale(s, NOW + 30 * 86400 + 1));
 }
 
 void test_clock_text() {
@@ -339,7 +339,7 @@ int main() {
     RUN_TEST(test_covers_now_only_inside_the_data);
     RUN_TEST(test_offset_at_uses_the_nearest_point);
     RUN_TEST(test_refresh_rule);
-    RUN_TEST(test_stale_after_24_hours);
+    RUN_TEST(test_stale_after_30_days);
     RUN_TEST(test_clock_text);
     RUN_TEST(test_height_text);
     RUN_TEST(test_local_iso);

@@ -5,17 +5,23 @@ constexpr uint32_t CANT_JOIN_MS = 30000;
 // After each power-up the settings QR shows this long, so the owner can
 // change things even when the time server is slow.
 constexpr uint32_t REMINDER_MS = 20000;
+// Still no time this long after first joining: say what is missing.
+constexpr uint32_t NEEDS_INTERNET_MS = 120000;
 }  // namespace
 
 View chooseView(const ViewInputs& in) {
     if (in.pairing) return View::Pairing;
     if (!in.hasStation && in.online) return View::ChooseStation;
-    if (!in.online && (!in.everOnline || !in.hasStation))
+    if (!in.online && (!in.everOnline || !in.hasStation)) {
+        // Saved tides need only the time, not Wi-Fi.
+        if (in.hasStation && in.clockSet && in.anyScreenReady) return View::Screens;
         return in.offlineMs < CANT_JOIN_MS ? View::Joining : View::CantJoin;
+    }
     // Before GettingTime on purpose: a slow time server must not hide the QR.
     if (in.sinceFirstOnlineMs < REMINDER_MS && !in.stationSavedThisBoot)
         return View::SettingsReminder;
-    if (!in.clockSet) return View::GettingTime;
+    if (!in.clockSet)
+        return in.sinceFirstOnlineMs < NEEDS_INTERNET_MS ? View::GettingTime : View::NeedsInternet;
     if (in.anyScreenReady) return View::Screens;
     return in.tideTried ? View::NoTides : View::LoadingTides;
 }

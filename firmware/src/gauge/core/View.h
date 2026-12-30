@@ -10,6 +10,7 @@ enum class View {
     CantJoin,
     ChooseStation,
     GettingTime,
+    NeedsInternet,
     SettingsReminder,
     Screens,
     LoadingTides,

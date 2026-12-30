@@ -165,7 +165,7 @@ bool needsRefresh(const TideSeries& s, const std::string& stationId, int64_t now
     return age >= 15 * 60 && (!coversNow(s, now) || s.points.back().time < now + 13 * HOUR);
 }
 
-bool isStale(const TideSeries& s, int64_t now) { return now - s.fetchedAt > DAY; }
+bool isStale(const TideSeries& s, int64_t now) { return now - s.fetchedAt > 30 * DAY; }
 
 std::string stationLocalIso(int64_t t, int32_t offset) {
     int64_t local = t + offset;
