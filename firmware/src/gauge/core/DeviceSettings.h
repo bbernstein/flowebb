@@ -5,6 +5,7 @@
 #include <ArduinoJson.h>
 
 #include <cstddef>
+#include <functional>
 #include <string>
 
 #include "GaugeSettings.h"
@@ -32,3 +33,21 @@ struct CheckAnswer {
 // tests run out of memory; null uses the default heap.
 CheckAnswer parseDeviceSettings(const char* json, size_t len, const ScreenInfo* known, int knownCount,
                                 const GaugeSettings& current, ArduinoJson::Allocator* alloc = nullptr);
+
+enum class CheckOutcome {
+    Failed,      // no usable answer
+    NothingNew,  // nothing sent, or already dealt with
+    Applied,
+    CantUse,  // skipped, and not looked at again
+    NotSaved  // flash can't be written: try again later
+};
+
+// Does what the answer asks for. `apply` saves and shows settings; false if they
+// can't be saved. `handled` is the version last dealt with. A version that can't
+// be saved is still remembered here, so it comes back only after a restart.
+CheckOutcome actOnAnswer(const CheckAnswer&, std::string& handled,
+                         const std::function<bool(const GaugeSettings&)>& apply,
+                         const std::function<bool(const std::string&)>& saveVersion);
+
+bool isAnswered(CheckOutcome);  // for CheckPace::ended()
+const char* outcomeText(CheckOutcome);  // for the log

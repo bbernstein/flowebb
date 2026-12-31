@@ -217,6 +217,34 @@ void test_due_after_a_long_time_without_asking() {
     for (uint32_t day = 1; day <= 60; day++) TEST_ASSERT_TRUE(pace.due(day * DAY, false));
 }
 
+// The station list had the connection. That is neither an answer nor a failure.
+void test_giving_way_waits_10_s_and_changes_nothing_else() {
+    for (bool choosing : {false, true}) {
+        CheckPace pace;
+        TEST_ASSERT_TRUE(pace.due(1000, choosing));
+        pace.gaveWay(2000);
+        assertDueAfter(pace, 2000, 10000, choosing);
+        pace.gaveWay(12000);  // still taken
+        assertDueAfter(pace, 12000, 10000, choosing);
+        pace.ended(false, 23000, 0);
+        assertDueAfter(pace, 23000, MINUTE, choosing);  // the first failure, not the third
+        pace.gaveWay(83000);
+        assertDueAfter(pace, 83000, 10000, choosing);
+        pace.ended(false, 94000, 0);
+        assertDueAfter(pace, 94000, 2 * MINUTE, choosing);  // the failures still count
+        pace.ended(true, 214000, 7 * MINUTE);
+        assertDueAfter(pace, 214000, choosing ? 5000 : 7 * MINUTE, choosing);
+    }
+}
+
+void test_giving_way_across_the_millis_wrap() {
+    CheckPace pace;
+    const uint32_t start = UINT32_MAX - 3000;
+    TEST_ASSERT_TRUE(pace.due(start, false));
+    pace.gaveWay(start);
+    assertDueAfter(pace, start, 10000);
+}
+
 int main() {
     UNITY_BEGIN();
     RUN_TEST(test_due_at_once_after_power_up);
@@ -233,5 +261,7 @@ int main() {
     RUN_TEST(test_correct_across_the_millis_wrap);
     RUN_TEST(test_months_of_running_never_bring_back_the_5_s_checks);
     RUN_TEST(test_due_after_a_long_time_without_asking);
+    RUN_TEST(test_giving_way_waits_10_s_and_changes_nothing_else);
+    RUN_TEST(test_giving_way_across_the_millis_wrap);
     return UNITY_END();
 }

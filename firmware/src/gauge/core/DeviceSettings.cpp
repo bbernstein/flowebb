@@ -93,3 +93,33 @@ CheckAnswer parseDeviceSettings(const char* json, size_t len, const ScreenInfo* 
     answer.kind = problem.empty() ? CheckKind::Settings : CheckKind::Unusable;
     return answer;
 }
+
+CheckOutcome actOnAnswer(const CheckAnswer& answer, std::string& handled,
+                         const std::function<bool(const GaugeSettings&)>& apply,
+                         const std::function<bool(const std::string&)>& saveVersion) {
+    if (answer.kind == CheckKind::Failed) return CheckOutcome::Failed;
+    if (answer.kind == CheckKind::Nothing || answer.version == handled) return CheckOutcome::NothingNew;
+    // Settings first: a power cut in between can then only repeat the same change.
+    if (answer.kind == CheckKind::Settings && !apply(answer.settings)) return CheckOutcome::NotSaved;
+    handled = answer.version;
+    saveVersion(answer.version);
+    return answer.kind == CheckKind::Settings ? CheckOutcome::Applied : CheckOutcome::CantUse;
+}
+
+bool isAnswered(CheckOutcome outcome) { return outcome != CheckOutcome::Failed && outcome != CheckOutcome::NotSaved; }
+
+const char* outcomeText(CheckOutcome outcome) {
+    switch (outcome) {
+        case CheckOutcome::Failed:
+            return "no usable answer";
+        case CheckOutcome::NothingNew:
+            return "nothing new";
+        case CheckOutcome::Applied:
+            return "applied";
+        case CheckOutcome::CantUse:
+            return "can't use these settings";
+        case CheckOutcome::NotSaved:
+            return "could not save";
+    }
+    return "";
+}

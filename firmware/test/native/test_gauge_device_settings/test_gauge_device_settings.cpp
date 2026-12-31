@@ -76,6 +76,33 @@ public:
     void* reallocate(void* p, size_t size) override { return realloc(p, size); }
 };
 
+// Stands in for flash. `log` is what was saved, in order.
+struct Flash {
+    std::string log;
+    bool settingsWork = true, versionWorks = true;
+
+    CheckOutcome act(const CheckAnswer& a, std::string& handled) {
+        return actOnAnswer(
+            a, handled,
+            [this](const GaugeSettings& s) {
+                log += "settings " + s.station.id + ";";
+                return settingsWork;
+            },
+            [this](const std::string& v) {
+                log += "version " + v + ";";
+                return versionWorks;
+            });
+    }
+};
+
+CheckAnswer made(CheckKind kind, const std::string& version) {
+    CheckAnswer a;
+    a.kind = kind;
+    a.version = version;
+    if (kind == CheckKind::Settings) a.settings.station.id = "8443970";
+    return a;
+}
+
 }  // namespace
 
 void setUp() {}
@@ -268,6 +295,77 @@ void test_running_out_of_memory_is_failed() {
     }
 }
 
+// In this order, so that a power cut between the two can only repeat the change.
+void test_new_settings_are_saved_before_their_version() {
+    Flash flash;
+    std::string handled = "old";
+    TEST_ASSERT_EQUAL_INT((int)CheckOutcome::Applied, (int)flash.act(made(CheckKind::Settings, "new"), handled));
+    TEST_ASSERT_EQUAL_STRING("settings 8443970;version new;", flash.log.c_str());
+    TEST_ASSERT_EQUAL_STRING("new", handled.c_str());
+}
+
+void test_a_version_already_handled_changes_nothing() {
+    for (CheckKind kind : {CheckKind::Settings, CheckKind::Unusable}) {
+        Flash flash;
+        std::string handled = "same";
+        TEST_ASSERT_EQUAL_INT((int)CheckOutcome::NothingNew, (int)flash.act(made(kind, "same"), handled));
+        TEST_ASSERT_EQUAL_STRING("", flash.log.c_str());
+        TEST_ASSERT_EQUAL_STRING("same", handled.c_str());
+    }
+}
+
+void test_nothing_sent_and_failures_change_nothing() {
+    Flash flash;
+    std::string handled;  // also equal to the version of an answer without one
+    TEST_ASSERT_EQUAL_INT((int)CheckOutcome::NothingNew, (int)flash.act(made(CheckKind::Nothing, ""), handled));
+    TEST_ASSERT_EQUAL_INT((int)CheckOutcome::Failed, (int)flash.act(made(CheckKind::Failed, ""), handled));
+    TEST_ASSERT_EQUAL_STRING("", flash.log.c_str());
+}
+
+void test_unusable_settings_are_skipped_once() {
+    Flash flash;
+    std::string handled = "old";
+    TEST_ASSERT_EQUAL_INT((int)CheckOutcome::CantUse, (int)flash.act(made(CheckKind::Unusable, "bad"), handled));
+    TEST_ASSERT_EQUAL_STRING("version bad;", flash.log.c_str());
+    TEST_ASSERT_EQUAL_INT((int)CheckOutcome::NothingNew, (int)flash.act(made(CheckKind::Unusable, "bad"), handled));
+}
+
+void test_settings_that_cannot_be_saved_are_tried_again() {
+    Flash flash;
+    flash.settingsWork = false;
+    std::string handled = "old";
+    TEST_ASSERT_EQUAL_INT((int)CheckOutcome::NotSaved, (int)flash.act(made(CheckKind::Settings, "new"), handled));
+    TEST_ASSERT_EQUAL_STRING("settings 8443970;", flash.log.c_str());
+    TEST_ASSERT_EQUAL_STRING("old", handled.c_str());
+    flash.settingsWork = true;
+    TEST_ASSERT_EQUAL_INT((int)CheckOutcome::Applied, (int)flash.act(made(CheckKind::Settings, "new"), handled));
+}
+
+// Otherwise every check would undo a change made on the gauge's own page.
+void test_a_version_that_cannot_be_saved_is_still_remembered_until_a_restart() {
+    Flash flash;
+    flash.versionWorks = false;
+    std::string handled = "old";
+    TEST_ASSERT_EQUAL_INT((int)CheckOutcome::Applied, (int)flash.act(made(CheckKind::Settings, "new"), handled));
+    TEST_ASSERT_EQUAL_INT((int)CheckOutcome::NothingNew, (int)flash.act(made(CheckKind::Settings, "new"), handled));
+}
+
+void test_only_failures_count_as_no_answer() {
+    TEST_ASSERT_FALSE(isAnswered(CheckOutcome::Failed));
+    TEST_ASSERT_FALSE(isAnswered(CheckOutcome::NotSaved));
+    TEST_ASSERT_TRUE(isAnswered(CheckOutcome::NothingNew));
+    TEST_ASSERT_TRUE(isAnswered(CheckOutcome::Applied));
+    TEST_ASSERT_TRUE(isAnswered(CheckOutcome::CantUse));
+}
+
+void test_the_log_text_of_each_outcome() {
+    TEST_ASSERT_EQUAL_STRING("no usable answer", outcomeText(CheckOutcome::Failed));
+    TEST_ASSERT_EQUAL_STRING("nothing new", outcomeText(CheckOutcome::NothingNew));
+    TEST_ASSERT_EQUAL_STRING("applied", outcomeText(CheckOutcome::Applied));
+    TEST_ASSERT_EQUAL_STRING("can't use these settings", outcomeText(CheckOutcome::CantUse));
+    TEST_ASSERT_EQUAL_STRING("could not save", outcomeText(CheckOutcome::NotSaved));
+}
+
 int main() {
     UNITY_BEGIN();
     RUN_TEST(test_request_sends_the_key_only_as_a_variable);
@@ -286,5 +384,13 @@ int main() {
     RUN_TEST(test_an_over_long_answer_is_not_read);
     RUN_TEST(test_deep_nesting_is_failed);
     RUN_TEST(test_running_out_of_memory_is_failed);
+    RUN_TEST(test_new_settings_are_saved_before_their_version);
+    RUN_TEST(test_a_version_already_handled_changes_nothing);
+    RUN_TEST(test_nothing_sent_and_failures_change_nothing);
+    RUN_TEST(test_unusable_settings_are_skipped_once);
+    RUN_TEST(test_settings_that_cannot_be_saved_are_tried_again);
+    RUN_TEST(test_a_version_that_cannot_be_saved_is_still_remembered_until_a_restart);
+    RUN_TEST(test_only_failures_count_as_no_answer);
+    RUN_TEST(test_the_log_text_of_each_outcome);
     return UNITY_END();
 }
