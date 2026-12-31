@@ -331,6 +331,21 @@ resource "aws_iam_role_policy" "github_actions" {
           ]
         },
         {
+          # AWS checks these on any update of an API stage that has access
+          # logging. None of them can be scoped to a narrower resource.
+          Effect = "Allow"
+          Action = [
+            "logs:CreateLogDelivery",
+            "logs:GetLogDelivery",
+            "logs:UpdateLogDelivery",
+            "logs:DeleteLogDelivery",
+            "logs:ListLogDeliveries",
+            "logs:PutResourcePolicy",
+            "logs:DescribeResourcePolicies"
+          ]
+          Resource = "*"
+        },
+        {
           Effect = "Allow"
           Action = [
             "cloudwatch:PutMetricAlarm",

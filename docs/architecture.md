@@ -48,8 +48,9 @@ The API exposes two queries: `stations(lat, lon, limit)` and
 `tides(stationId, startDateTime, endDateTime)`. Responses include water level,
 tide type (rising/falling), predictions, and high/low extremes.
 
-API Gateway throttles each route to 100 requests per second, with bursts of
-200. These are targets rather than hard caps.
+API Gateway limits of 100 requests per second per route, with bursts of 200,
+are configured but not live yet; they take effect in the next infrastructure
+PR. These are targets rather than hard caps.
 
 The `device-settings` table (key `deviceKey`, expiry attribute `ttl`) will hold
 settings chosen for a tide gauge on the website. The Lambda may use it and gets
