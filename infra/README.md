@@ -47,7 +47,7 @@ terraform plan        # read-only
 ```
 
 From the repo root, `node --test 'infra/terraform/**/*.test.mjs'` runs the
-small checks of the apex-redirect function and key `.tf` outputs.
+small checks of the apex-redirect function and the text of key `.tf` files.
 
 **Never run `terraform apply` locally.** Merging a PR that touches `infra/**`
 runs `.github/workflows/deploy-infra.yml`, which applies the prod root. A PR

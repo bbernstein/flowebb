@@ -116,12 +116,14 @@ resource "aws_iam_role_policy" "github_actions" {
             "dynamodb:ListTagsOfResource",
             "dynamodb:TagResource",
             "dynamodb:UntagResource",
-            "dynamodb:DescribeTimeToLive"
+            "dynamodb:DescribeTimeToLive",
+            "dynamodb:UpdateTimeToLive"
           ],
           "Resource" : [
             "arn:aws:dynamodb:${data.aws_region.current.name}:${data.aws_caller_identity.current.account_id}:table/${var.terraform_state_lock_table}",
             "arn:aws:dynamodb:${data.aws_region.current.name}:${data.aws_caller_identity.current.account_id}:table/stations-cache",
-            "arn:aws:dynamodb:${data.aws_region.current.name}:${data.aws_caller_identity.current.account_id}:table/tide-predictions-cache"
+            "arn:aws:dynamodb:${data.aws_region.current.name}:${data.aws_caller_identity.current.account_id}:table/tide-predictions-cache",
+            "arn:aws:dynamodb:${data.aws_region.current.name}:${data.aws_caller_identity.current.account_id}:table/device-settings"
           ]
         },
         {

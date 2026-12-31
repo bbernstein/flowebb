@@ -12,7 +12,7 @@ Read the root `CLAUDE.md` first.
 
 | Path | Contents |
 |---|---|
-| `terraform/environments/prod/` | **the prod root module**: `main.tf`, `variables.tf`, `terraform.tfvars.example`, `outputs.test.mjs` |
+| `terraform/environments/prod/` | **the prod root module**: `main.tf`, `variables.tf`, `terraform.tfvars.example`, `*.test.mjs` |
 | `terraform/modules/compute/` | Lambda functions, API Gateway |
 | `terraform/modules/storage/` | S3 buckets, DynamoDB tables |
 | `terraform/modules/edge_networking/` | CloudFront for the web app (`app.flowebb.com`), API DNS records |
