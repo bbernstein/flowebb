@@ -597,3 +597,16 @@ func TestGetStationList_HTTPErrorStatus(t *testing.T) {
 	assert.Nil(t, stations)
 	assert.Nil(t, finder.memCache.GetStations())
 }
+
+func TestFindStationNotFound(t *testing.T) {
+	memCache := cache.NewStationCache(nil)
+	memCache.SetStations([]models.Station{createTestStation("1")})
+	finder, err := NewNOAAStationFinder(nil, memCache)
+	require.NoError(t, err)
+
+	got, err := finder.FindStation(context.Background(), "2")
+
+	assert.Nil(t, got)
+	assert.ErrorIs(t, err, models.ErrStationNotFound)
+	assert.EqualError(t, err, "station not found: 2")
+}

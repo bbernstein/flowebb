@@ -111,7 +111,7 @@ func (f *NOAAStationFinder) FindStation(ctx context.Context, stationID string) (
 		}
 	}
 
-	return nil, fmt.Errorf("station not found: %s", stationID)
+	return nil, fmt.Errorf("%w: %s", models.ErrStationNotFound, stationID)
 }
 
 func (f *NOAAStationFinder) getStationList(ctx context.Context) ([]models.Station, error) {
