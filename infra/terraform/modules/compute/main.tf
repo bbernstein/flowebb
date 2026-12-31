@@ -354,6 +354,13 @@ resource "aws_apigatewayv2_stage" "main" {
   }
 
   depends_on = [aws_cloudwatch_log_group.api_logs]
+
+  # Temporary: updating this stage needs log-delivery permissions that the CI
+  # role must get in an earlier deploy, because its policy is applied after the
+  # stage. Remove this block in the next PR to turn the limits on.
+  lifecycle {
+    ignore_changes = [default_route_settings]
+  }
 }
 
 # Create Lambda permissions

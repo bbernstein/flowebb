@@ -101,3 +101,23 @@ test('API is throttled', () => {
   assert.match(settings, /^\s*throttling_rate_limit\s*=\s*100\s*$/m);
   assert.match(settings, /^\s*throttling_burst_limit\s*=\s*200\s*$/m);
 });
+
+test('CI role can update a stage that has access logging', () => {
+  const statements = [...ciRole.matchAll(/\{[^{}]*"logs:CreateLogDelivery"[^{}]*\}/g)];
+  assert.equal(statements.length, 1, 'one statement grants log delivery');
+  const [statement] = statements[0];
+  const actions = list(statement, 'Action');
+  assert.ok(actions, 'the statement has an Action list');
+  for (const action of [
+    'CreateLogDelivery',
+    'GetLogDelivery',
+    'UpdateLogDelivery',
+    'DeleteLogDelivery',
+    'ListLogDeliveries',
+    'PutResourcePolicy',
+    'DescribeResourcePolicies',
+  ]) {
+    assert.match(actions, new RegExp(`"logs:${action}"`));
+  }
+  assert.match(statement, /^\s*Resource\s*=\s*"\*"\s*$/m);
+});

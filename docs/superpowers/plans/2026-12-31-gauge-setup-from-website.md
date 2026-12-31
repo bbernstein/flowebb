@@ -95,6 +95,10 @@ The owner should object to any of these when reviewing.
   - *Found while building:* `module.www_site` looked up its cache policy ID the same way, but that ID would have been planned as null on the live distribution. It is now written out, so the distribution doesn't change.
 - [ ] **Step 5:** Add the table to `docs/architecture.md`. Commit, push, open PR 2. Stop for the owner's merge, then check the deploy and that `https://api.flowebb.com/graphql` still answers a `stations` query.
 
+*Added 2026-12-31:* PR 2's deploy created the table and updated the Lambda, but AWS refused the API stage change because the CI role had no log-delivery permissions. Terraform applies that role after the stage, so two more PRs fix it, each merged and deployed before the next and both before PR 3:
+- **PR 2a** (branch `infra/ci-role-log-delivery`): the permissions, plus a temporary `ignore_changes` on the stage's `default_route_settings`.
+- **PR 2b** (branch `infra/api-throttle-on`): remove `ignore_changes`, extend the `API is throttled` test to refuse it, and restore the throttling text in `docs/architecture.md`.
+
 ## PR 3
 
 ### Task 3: Backend, storing device settings

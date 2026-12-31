@@ -331,6 +331,22 @@ resource "aws_iam_role_policy" "github_actions" {
           ]
         },
         {
+          # AWS documents these for HTTP API access logging. Updating the stage
+          # without them failed on logs:CreateLogDelivery. None of them can be
+          # scoped to a narrower resource.
+          Effect = "Allow"
+          Action = [
+            "logs:CreateLogDelivery",
+            "logs:GetLogDelivery",
+            "logs:UpdateLogDelivery",
+            "logs:DeleteLogDelivery",
+            "logs:ListLogDeliveries",
+            "logs:PutResourcePolicy",
+            "logs:DescribeResourcePolicies"
+          ]
+          Resource = "*"
+        },
+        {
           Effect = "Allow"
           Action = [
             "cloudwatch:PutMetricAlarm",
