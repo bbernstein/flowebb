@@ -331,8 +331,9 @@ resource "aws_iam_role_policy" "github_actions" {
           ]
         },
         {
-          # AWS checks these on any update of an API stage that has access
-          # logging. None of them can be scoped to a narrower resource.
+          # AWS documents these for HTTP API access logging. Updating the stage
+          # without them failed on logs:CreateLogDelivery. None of them can be
+          # scoped to a narrower resource.
           Effect = "Allow"
           Action = [
             "logs:CreateLogDelivery",
