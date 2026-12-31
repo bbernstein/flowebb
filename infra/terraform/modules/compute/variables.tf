@@ -23,6 +23,11 @@ variable "station_list_bucket_id" {
   type        = string
 }
 
+variable "device_settings_table_name" {
+  description = "Name of the DynamoDB table for gauge settings"
+  type        = string
+}
+
 variable "lambda_memory_size" {
   description = "Amount of memory in MB for Lambda functions"
   type        = number

@@ -208,8 +208,8 @@ resource "aws_iam_role_policy" "github_actions" {
         },
         {
           # Read/list CloudFront actions that do not support resource-level scoping.
-          # Cache policy actions are needed for data "aws_cloudfront_cache_policy"
-          # lookups during plan; ListOriginAccessControls is used on refresh.
+          # No module looks up a cache policy now, so the cache policy actions are
+          # not needed for plan; ListOriginAccessControls is used on refresh.
           Effect = "Allow"
           Action = [
             "cloudfront:ListCachePolicies",

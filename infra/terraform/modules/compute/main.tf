@@ -253,6 +253,7 @@ resource "aws_lambda_function" "graphql" {
       CACHE_MAX_BATCH_RETRIES     = tostring(var.cache_max_batch_retries)
       CACHE_ENABLE_LRU            = tostring(var.cache_enable_lru)
       CACHE_ENABLE_DYNAMO         = tostring(var.cache_enable_dynamo)
+      DEVICE_SETTINGS_TABLE       = var.device_settings_table_name
     }
   }
 
@@ -328,6 +329,14 @@ resource "aws_apigatewayv2_stage" "main" {
   api_id      = aws_apigatewayv2_api.main.id
   name        = "$default"
   auto_deploy = true
+
+  # API Gateway applies these limits (rate in requests per second) to each route,
+  # as targets rather than hard caps. Deleting this block does not remove them
+  # (the provider ignores its absence); to lift them, set higher numbers, never 0.
+  default_route_settings {
+    throttling_rate_limit  = 100
+    throttling_burst_limit = 200
+  }
 
   access_log_settings {
     destination_arn = aws_cloudwatch_log_group.api_logs.arn

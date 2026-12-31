@@ -32,6 +32,12 @@ output "dynamodb_table_arns" {
   description = "ARNs of all DynamoDB tables"
   value = [
     aws_dynamodb_table.stations_cache.arn,
-    aws_dynamodb_table.tide_predictions_cache.arn
+    aws_dynamodb_table.tide_predictions_cache.arn,
+    aws_dynamodb_table.device_settings.arn
   ]
+}
+
+output "device_settings_table_name" {
+  description = "Name of the DynamoDB table for gauge settings"
+  value       = aws_dynamodb_table.device_settings.name
 }
