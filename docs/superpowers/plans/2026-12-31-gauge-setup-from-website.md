@@ -91,7 +91,7 @@ The owner should object to any of these when reviewing.
   - `API is throttled`: stage `main` has `default_route_settings` with `throttling_rate_limit = 100` and `throttling_burst_limit = 200`.
 - [ ] **Step 2:** Run them; the four new tests fail.
 - [ ] **Step 3:** Implement. Tag the table like `tide_predictions_cache`.
-- [ ] **Step 4:** Tests, `fmt` and `tflint` pass. `terraform plan` shows one table added, and in-place changes only to the Lambda, its role policy and the API stage. If it shows anything replaced or destroyed, stop.
+- [ ] **Step 4:** Tests, `fmt` and `tflint` pass. `terraform plan` shows `1 to add, 6 to change, 0 to destroy`: the table is added, and the Lambda, its role policy and the API stage change in place. The other three are `module.github_actions`' role and role policy and `module.www_site`'s CloudFront distribution. Those modules depend on `module.storage`, so their data sources are read only during the apply and some values show as "known after apply"; they should turn out unchanged. Explain this in PR 2's description, for the owner's review. If anything is replaced or destroyed, or those three show any other difference, stop.
 - [ ] **Step 5:** Add the table to `docs/architecture.md`. Commit, push, open PR 2. Stop for the owner's merge, then check the deploy and that `https://api.flowebb.com/graphql` still answers a `stations` query.
 
 ## PR 3
