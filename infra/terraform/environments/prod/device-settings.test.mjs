@@ -4,13 +4,15 @@ import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 
 const read = (rel) => readFileSync(fileURLToPath(new URL(rel, import.meta.url)), 'utf8');
-const ciRole = read('../../modules/github_actions/main.tf');
+// Commented-out lines are dropped, so a disabled entry cannot satisfy a test.
+const uncomment = (tf) => tf.replace(/^[ \t]*(#|\/\/).*$/gm, '');
+const ciRole = uncomment(read('../../modules/github_actions/main.tf'));
 
 // Returns the policy statement (`{ ... }`) that grants the DynamoDB actions,
 // so a match elsewhere in the policy cannot satisfy a test.
 function dynamodbStatement(tf) {
   const open = [];
-  const action = tf.indexOf('"dynamodb:');
+  const action = tf.indexOf('"dynamodb:CreateTable"');
   if (action === -1) return undefined;
   for (let i = 0; i < tf.length; i++) {
     if (tf[i] === '{') open.push(i);
