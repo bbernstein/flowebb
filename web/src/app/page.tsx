@@ -67,7 +67,9 @@ export default function Home() {
     const [location, setLocation] = useState<{ lat: number; lon: number } | null>(
         null
     );
-    // const [stations, setStations] = useState<Station[]>([]);
+    // The stations on the map. The context's own list changes with every answer,
+    // even one that is too late to use.
+    const [stations, setStations] = useState<Station[]>([]);
     const [selectedStationId, setSelectedStationId] = useState<string | null>(
         null
     );
@@ -75,7 +77,7 @@ export default function Home() {
     const [error, setError] = useState<string>("");
     const [loading, setLoading] = useState(true);
     const [locationLoading, setLocationLoading] = useState(false);
-    const { stations, fetchStations } = useStationContext();
+    const { fetchStations } = useStationContext();
     // Here, and not in GaugePanel, because this component is always mounted.
     const gaugeLinks = useGaugeLinks();
     // Set only when the visitor picks a station, never by the first load, so
@@ -91,6 +93,8 @@ export default function Home() {
     // Set once the visitor picks a location themselves, so a late geolocation
     // answer does not move the map away from their choice.
     const userPickedLocation = useRef(false);
+    // Raised by every pick, so that an answer for an older one can be ignored.
+    const latestPick = useRef(0);
 
     useEffect(() => {
         let cancelled = false;
@@ -113,6 +117,7 @@ export default function Home() {
                 if (cancelled || request !== latestRequest || userPickedLocation.current) {
                     return;
                 }
+                setStations(newStations);
                 if (newStations.length === 0) {
                     setSelectedStationId(null);
                     setDisplayStationId(null);
@@ -128,7 +133,7 @@ export default function Home() {
                 setDisplayStationId(station.id);
                 if (!preferred) saveStation(station);
             } catch (err) {
-                if (cancelled || request !== latestRequest) return;
+                if (cancelled || request !== latestRequest || userPickedLocation.current) return;
                 console.error("Error loading stations:", err);
                 setError("Failed to load stations");
             } finally {
@@ -184,35 +189,48 @@ export default function Home() {
         // fetchStations is memoized in StationProvider (issue #4), so this runs once on mount.
     }, [fetchStations]);
 
-    // Shows the nearest station for a location the visitor picked (decision 0029).
-    // `forGauge` is the gauge that was selected when they picked it.
-    const showNearest = (newStations: Station[], forGauge: string | undefined) => {
-        if (forGauge === currentGauge.current) setPickedStation(newStations[0] ?? null);
-        if (newStations.length > 0) {
-            setSelectedStationId(newStations[0].id);
-            setDisplayStationId(newStations[0].id);
-            saveStation(newStations[0]);
-        } else {
-            setSelectedStationId(null);
-            setDisplayStationId(null);
+    // Call as soon as the visitor picks something. It notes which gauge was
+    // selected then, and takes over from any pick still being looked up.
+    const startPick = () => {
+        const pick = ++latestPick.current;
+        const forGauge = currentGauge.current;
+        setLocationLoading(false);
+        return {
+            isLatest: () => pick === latestPick.current,
+            // A pick made without a gauge counts for the first one linked.
+            isForCurrentGauge: () => forGauge === undefined || forGauge === currentGauge.current,
+        };
+    };
+
+    // Moves the map to a location the visitor picked and selects its nearest
+    // station (decision 0029). Resolves to that station, or to null if there is
+    // none, the lookup failed or a newer pick took over.
+    const pickNearest = async (lat: number, lon: number, pick = startPick()): Promise<Station | null> => {
+        userPickedLocation.current = true;
+        try {
+            // Fetch first, then update all state together.
+            const newStations = await fetchStations(lat, lon);
+            if (!pick.isLatest()) return null;
+            const nearest = newStations[0] ?? null;
+            setLocation({ lat, lon });
+            locationStorage.set({ lat, lon });
+            setError("");
+            setStations(newStations);
+            setSelectedStationId(nearest?.id ?? null);
+            setDisplayStationId(nearest?.id ?? null);
+            if (nearest) saveStation(nearest);
+            if (pick.isForCurrentGauge()) setPickedStation(nearest);
+            return nearest;
+        } catch (error) {
+            if (!pick.isLatest()) return null;
+            console.error("Error looking up stations:", error);
+            setError("Failed to load stations");
+            return null;
         }
     };
 
-    const handleMapClick = async (lat: number, lon: number) => {
-        userPickedLocation.current = true;
-        const forGauge = currentGauge.current;
-        try {
-            // Fetch first, then update all state together.
-            const newLocation = { lat, lon };
-            const newStations = await fetchStations(lat, lon);
-            setLocation(newLocation);
-            locationStorage.set(newLocation);
-            setError("");
-            showNearest(newStations, forGauge);
-        } catch (error) {
-            console.error("Error handling map click:", error);
-            setError("Failed to load stations");
-        }
+    const handleMapClick = (lat: number, lon: number) => {
+        void pickNearest(lat, lon);
     };
 
     const getLocationAndStations = () => {
@@ -221,31 +239,17 @@ export default function Home() {
             return;
         }
 
+        const pick = startPick();
         setLocationLoading(true);
         navigator.geolocation.getCurrentPosition(
-            (position) => {
-                userPickedLocation.current = true;
-                const forGauge = currentGauge.current;
-                const newLocation = {
-                    lat: position.coords.latitude,
-                    lon: position.coords.longitude,
-                };
-                fetchStations(newLocation.lat, newLocation.lon)
-                    .then((newStations) => {
-                        setLocation(newLocation);
-                        locationStorage.set(newLocation);
-                        setError("");
-                        showNearest(newStations, forGauge);
-                    })
-                    .catch((error) => {
-                        console.error("Error fetching stations:", error);
-                        setError("Failed to load stations");
-                    })
-                    .finally(() => {
-                        setLocationLoading(false);
-                    });
+            async (position) => {
+                if (!pick.isLatest()) return;
+                await pickNearest(position.coords.latitude, position.coords.longitude, pick);
+                // A newer pick has already stopped this spinner, and may have its own.
+                if (pick.isLatest()) setLocationLoading(false);
             },
             () => {
+                if (!pick.isLatest()) return;
                 setError("Unable to retrieve your location");
                 setLocationLoading(false);
             },
@@ -258,11 +262,10 @@ export default function Home() {
     };
 
     const handleStationSelect = (stationId: string) => {
+        startPick();
+        userPickedLocation.current = true;
         setSelectedStationId(stationId);
         setDisplayStationId(stationId);
-        if (displayStationId === null) {
-            setDisplayStationId(stationId);
-        }
 
         const selectedStation = stations.find(
             (station) => station.id === stationId
@@ -344,7 +347,7 @@ export default function Home() {
                                         <Map
                                             isLoading={ loading }
                                             userLocation={ location }
-                                            stations={ stations || [] } // Provide empty array fallback
+                                            stations={ stations }
                                             selectedStationId={ selectedStationId }
                                             onLocationSelect={ handleMapClick }
                                             onStationSelect={ handleStationSelect }

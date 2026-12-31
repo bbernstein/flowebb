@@ -153,6 +153,29 @@ describe('GaugePanel', () => {
         });
     });
 
+    describe('settings the site does not know', () => {
+        it('sends the interval it shows', async () => {
+            const sent = jest.fn();
+            setup([stored({ ...boston, intervalSeconds: 45 }), saving(sent, boston)]);
+            await screen.findByText(/^Last sent/);
+            expect(screen.getByLabelText('Change every')).toHaveDisplayValue('30 seconds');
+            fireEvent.click(sendButton());
+            await screen.findByText(SENT);
+            expect(sent.mock.calls[0][0].settings.intervalSeconds).toBe(30);
+        });
+    });
+
+    it('keeps keyboard focus in the panel after Try again', async () => {
+        setup([{ ...stored(null), result: undefined, error: new Error('down') }, stored(boston)]);
+        const button = await screen.findByRole('button', { name: 'Try again' });
+        button.focus();
+        fireEvent.click(button);
+        const panel = screen.getByRole('region', { name: 'Tide gauge settings' });
+        expect(panel).toHaveFocus();
+        await screen.findByText(/^Last sent/);
+        expect(panel).toHaveFocus();
+    });
+
     describe('sending', () => {
         it('sends a picked station only when the button is pressed', async () => {
             const sent = jest.fn();
@@ -248,6 +271,85 @@ describe('GaugePanel', () => {
             expect(props().onClearPick).not.toHaveBeenCalled();
             expect(screen.getByText('Station to send: Seattle, WA')).toBeInTheDocument();
             expect(screen.queryByText(SENT)).not.toBeInTheDocument();
+        });
+    });
+
+    describe('picking again around a send', () => {
+        const SEATTLE = { id: '9447130', name: 'Seattle', state: 'WA' };
+        const failing: MockedResponse = {
+            request: { query: SET_DEVICE_SETTINGS_MUTATION },
+            variableMatcher: () => true,
+            error: new Error('down'),
+        };
+
+        it('stops saying that sending failed once another station is picked', async () => {
+            const { update } = setup([stored(boston), failing], { picked: CHATHAM });
+            await screen.findByText(/^Last sent/);
+            fireEvent.click(sendButton());
+            await screen.findByText("Couldn't send. Try again.");
+            update({ picked: SEATTLE });
+            expect(screen.queryByText("Couldn't send. Try again.")).not.toBeInTheDocument();
+        });
+
+        it('counts the same station picked again during a send as sent', async () => {
+            const { update, props } = setup([stored(boston), saving(jest.fn(), chatham, 20)], { picked: CHATHAM });
+            await screen.findByText(/^Last sent/);
+            fireEvent.click(sendButton());
+            update({ picked: { ...CHATHAM } });
+            await screen.findByText(/^Last sent: Chatham/);
+            expect(props().onClearPick).toHaveBeenCalledTimes(1);
+        });
+    });
+
+    describe('switching away and back during a save', () => {
+        const both = [KITCHEN, OFFICE];
+
+        it('waits for the save before loading, and keeps the other gauge out of it', async () => {
+            // What the server has stored for the kitchen gauge.
+            let current = boston;
+            const query = jest.fn(() => ({ data: { deviceSettings: typed(current) } }));
+            const kitchen: MockedResponse = { ...stored(null), result: query, maxUsageCount: 5 };
+            const save: MockedResponse = {
+                ...saving(jest.fn(), chatham, 80),
+                result: () => {
+                    current = chatham;
+                    return { data: { setDeviceSettings: typed(chatham) } };
+                },
+            };
+            const { update } = setup([kitchen, save, stored(null, await keyOf(OFFICE.secret))], {
+                links: linksFor(both), picked: CHATHAM,
+            });
+            await screen.findByText(/^Last sent: Boston/);
+            fireEvent.click(sendButton());
+
+            update({ links: linksFor(both, OFFICE), picked: null });
+            // The other gauge does not wait.
+            expect(await screen.findByText('Nothing sent yet')).toBeInTheDocument();
+            update({ links: linksFor(both, KITCHEN) });
+            await settle(20);
+            expect(query).toHaveBeenCalledTimes(1);
+            expect(screen.getByRole('progressbar')).toBeInTheDocument();
+
+            expect(await screen.findByText(/^Last sent: Chatham/)).toBeInTheDocument();
+            expect(screen.getByText('Station to send: Chatham, MA')).toBeInTheDocument();
+        });
+
+        it('loads what is stored if the save failed', async () => {
+            const { update } = setup([
+                { ...stored(boston), maxUsageCount: 5 },
+                {
+                    request: { query: SET_DEVICE_SETTINGS_MUTATION },
+                    variableMatcher: () => true,
+                    error: new Error('down'),
+                    delay: 40,
+                },
+                stored(null, await keyOf(OFFICE.secret)),
+            ], { links: linksFor(both), picked: CHATHAM });
+            await screen.findByText(/^Last sent/);
+            fireEvent.click(sendButton());
+            update({ links: linksFor(both, OFFICE), picked: null });
+            update({ links: linksFor(both, KITCHEN) });
+            expect(await screen.findByText(/^Last sent: Boston/)).toBeInTheDocument();
         });
     });
 

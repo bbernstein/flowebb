@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { RefObject, useEffect, useRef, useState } from 'react';
 import { useApolloClient } from '@apollo/client';
 import {
     Alert,
@@ -68,12 +68,24 @@ export default function GaugePanel({ links, picked, onClearPick }: GaugePanelPro
         if (switched) onClearPick();
     }, [secret, onClearPick]);
 
+    // Saves still running, by secret. Here because they outlast GaugeSettings,
+    // which is replaced when the visitor switches gauges.
+    const saves = useRef(new Map<string, Promise<unknown>>());
+    const panel = useRef<HTMLDivElement>(null);
+
     if (!selected) return null;
 
     return (
         // Padding, so that the page can scroll clear of the fixed BuildInfo bar.
         <Box sx={{ pb: 6 }}>
-            <Paper component="section" aria-label="Tide gauge settings" variant="outlined" sx={{ p: 2 }}>
+            <Paper
+                ref={panel}
+                component="section"
+                aria-label="Tide gauge settings"
+                tabIndex={-1}
+                variant="outlined"
+                sx={{ p: 2 }}
+            >
                 <Stack spacing={2} alignItems="flex-start">
                     {/* The values are positions, to keep the secrets out of the page. */}
                     <TextField
@@ -96,6 +108,8 @@ export default function GaugePanel({ links, picked, onClearPick }: GaugePanelPro
                         secret={selected.secret}
                         picked={picked}
                         onClearPick={onClearPick}
+                        saves={saves}
+                        panel={panel}
                     />
                     <GaugeActions key={`actions-${selected.secret}`} gauge={selected} links={links}/>
                 </Stack>
@@ -106,9 +120,11 @@ export default function GaugePanel({ links, picked, onClearPick }: GaugePanelPro
 
 interface GaugeSettingsProps extends Pick<GaugePanelProps, 'picked' | 'onClearPick'> {
     secret: string;
+    saves: RefObject<Map<string, Promise<unknown>>>;
+    panel: RefObject<HTMLElement>;
 }
 
-function GaugeSettings({ secret, picked, onClearPick }: GaugeSettingsProps) {
+function GaugeSettings({ secret, picked, onClearPick, saves, panel }: GaugeSettingsProps) {
     const client = useApolloClient();
     const [loading, setLoading] = useState<'loading' | 'failed' | 'loaded'>('loading');
     const [attempt, setAttempt] = useState(1);
@@ -122,6 +138,9 @@ function GaugeSettings({ secret, picked, onClearPick }: GaugeSettingsProps) {
         const load = async () => {
             setLoading('loading');
             try {
+                // Otherwise the answer could be what this save is replacing.
+                await saves.current?.get(secret);
+                if (cancelled) return;
                 const key = await deviceKey(secret);
                 // Rejects on GraphQL errors, so a null here means that nothing is stored.
                 const { data } = await client.query<{ deviceSettings: DeviceSettings | null }>({
@@ -134,7 +153,9 @@ function GaugeSettings({ secret, picked, onClearPick }: GaugeSettingsProps) {
                 setLastSent(stored);
                 if (stored) {
                     setScreens(DEFAULT_SCREENS.filter((id) => stored.screens.includes(id)));
-                    setIntervalSeconds(stored.intervalSeconds);
+                    // Only an interval on the list, so that what is shown is what is sent.
+                    const isListed = INTERVALS.some(({ seconds }) => seconds === stored.intervalSeconds);
+                    setIntervalSeconds(isListed ? stored.intervalSeconds : DEFAULT_INTERVAL);
                 }
                 setLoading('loaded');
             } catch {
@@ -145,7 +166,7 @@ function GaugeSettings({ secret, picked, onClearPick }: GaugeSettingsProps) {
         return () => {
             cancelled = true;
         };
-    }, [client, secret, attempt]);
+    }, [client, secret, attempt, saves]);
 
     // For an answer to a send that arrives after a switch or another pick.
     const mounted = useRef(false);
@@ -159,15 +180,24 @@ function GaugeSettings({ secret, picked, onClearPick }: GaugeSettingsProps) {
     useEffect(() => {
         latestPick.current = picked;
     }, [picked]);
+    const pickedId = picked?.id;
+    useEffect(() => {
+        setSending((current) => (current === 'failed' ? 'idle' : current));
+    }, [pickedId]);
 
     if (loading === 'loading') return <CircularProgress size={24} aria-label="Loading what was last sent"/>;
     if (loading === 'failed') {
+        const tryAgain = () => {
+            // The button is about to go, and would take keyboard focus with it.
+            panel.current?.focus();
+            setAttempt(attempt + 1);
+        };
         return (
             <Alert
                 severity="error"
                 sx={{ alignSelf: 'stretch' }}
                 action={
-                    <Button color="inherit" size="small" onClick={() => setAttempt(attempt + 1)}>Try again</Button>
+                    <Button color="inherit" size="small" onClick={tryAgain}>Try again</Button>
                 }
             >
                 Couldn&apos;t load what was last sent.
@@ -180,16 +210,20 @@ function GaugeSettings({ secret, picked, onClearPick }: GaugeSettingsProps) {
     const send = async () => {
         if (!station) return;
         setSending('sending');
+        const save = client.mutate<{ setDeviceSettings: DeviceSettings }>({
+            mutation: SET_DEVICE_SETTINGS_MUTATION,
+            variables: { secret, settings: { stationId: station.id, screens, intervalSeconds } },
+        });
+        // Only its end matters to a load that waits for it.
+        const ended = save.catch(() => {}).then(() => saves.current?.delete(secret));
+        saves.current?.set(secret, ended);
         try {
-            const { data } = await client.mutate<{ setDeviceSettings: DeviceSettings }>({
-                mutation: SET_DEVICE_SETTINGS_MUTATION,
-                variables: { secret, settings: { stationId: station.id, screens, intervalSeconds } },
-            });
+            const { data } = await save;
             if (!mounted.current) return;
             if (!data) throw new Error('no answer');
             setLastSent(data.setDeviceSettings);
             setSending('sent');
-            if (latestPick.current === picked) onClearPick();
+            if (latestPick.current?.id === picked?.id) onClearPick();
         } catch {
             if (mounted.current) setSending('failed');
         }
