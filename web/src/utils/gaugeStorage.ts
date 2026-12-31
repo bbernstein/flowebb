@@ -20,7 +20,10 @@ export const gaugeStorage = {
 
         try {
             const parsed: unknown = JSON.parse(localStorage.getItem(GAUGES_KEY) ?? '[]');
-            return Array.isArray(parsed) ? parsed.filter(isGauge) : [];
+            if (!Array.isArray(parsed)) return [];
+            // The secret identifies a gauge, so only its first entry counts.
+            const seen = new Set<string>();
+            return parsed.filter(isGauge).filter(({ secret }) => !seen.has(secret) && seen.add(secret));
         } catch {
             return [];
         }

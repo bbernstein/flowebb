@@ -41,42 +41,69 @@ export function useGaugeLinks() {
     const [notice, setNotice] = useState<GaugeNotice | null>(null);
     // The list the browser refused to store, if it did.
     const unsaved = useRef<Gauge[] | null>(null);
+    // True until Next's router has been told that the link left the address bar.
+    const routerHasLink = useRef(false);
 
     // Read afresh before each change, so another tab's gauges are not lost.
     const read = useCallback(() => unsaved.current ?? gaugeStorage.get(), []);
 
     const write = useCallback((next: Gauge[]) => {
-        const saved = gaugeStorage.set(next);
-        unsaved.current = saved ? null : next;
+        unsaved.current = gaugeStorage.set(next) ? null : next;
         setGauges(next);
-        return saved;
     }, []);
 
     useEffect(() => {
+        let timer: ReturnType<typeof setTimeout> | undefined;
+
+        // Next's router copies the address when it first renders, link included,
+        // and writes its copy back on later updates. It only notices a
+        // replaceState made after its own effect has run, which is after this
+        // one, and without its private state (__NA), hence the timer and the null.
+        const updateRouterLater = () => {
+            routerHasLink.current = true;
+            clearTimeout(timer);
+            timer = setTimeout(() => {
+                openLink(); // in case another link has arrived since
+                clearTimeout(timer);
+                routerHasLink.current = false;
+                const { pathname, search, hash } = window.location;
+                window.history.replaceState(null, '', pathname + search + hash);
+            });
+        };
+
         const openLink = () => {
             const { pathname, search, hash } = window.location;
             const link = parseGaugeHash(hash);
             if (link.kind === 'none') return;
             window.history.replaceState(window.history.state, '', pathname + search);
+            updateRouterLater();
 
             if (link.kind === 'bad') {
                 setNotice(INCOMPLETE);
                 return;
             }
             const known = read();
-            const next = known.some((gauge) => gauge.secret === link.secret)
-                ? known
-                : [...known, { secret: link.secret, label: newLabel(known) }];
-            const saved = write(next);
+            const isKnown = known.some((gauge) => gauge.secret === link.secret);
+            if (isKnown && !unsaved.current) {
+                setGauges(known);
+            } else {
+                write(isKnown ? known : [...known, { secret: link.secret, label: newLabel(known) }]);
+            }
             setSelectedSecret(link.secret);
-            setNotice(saved ? LINKED : NOT_REMEMBERED);
+            const isStored = gaugeStorage.get().some((gauge) => gauge.secret === link.secret);
+            setNotice(isStored ? LINKED : NOT_REMEMBERED);
         };
 
         setGauges(read());
         openLink();
+        // Strict mode runs this effect twice, and its cleanup stops the timer.
+        if (routerHasLink.current) updateRouterLater();
         // A link opened in a tab that already has the site only changes the hash.
         window.addEventListener('hashchange', openLink);
-        return () => window.removeEventListener('hashchange', openLink);
+        return () => {
+            clearTimeout(timer);
+            window.removeEventListener('hashchange', openLink);
+        };
     }, [read, write]);
 
     const select = useCallback((secret: string) => setSelectedSecret(secret), []);

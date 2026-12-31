@@ -1,4 +1,4 @@
-import { StrictMode, createElement } from 'react';
+import { FC, ReactNode, StrictMode, createElement, useEffect, useLayoutEffect, useState } from 'react';
 import { TextEncoder } from 'util';
 import { act, renderHook } from '@testing-library/react';
 import { useGaugeLinks } from '../useGaugeLinks';
@@ -204,5 +204,105 @@ describe('useGaugeLinks', () => {
             { secret: FIRST, label: 'Galley' },
             { secret: SECOND, label: 'Office' },
         ]);
+    });
+
+    describe('with the Next router, which keeps its own copy of the address', () => {
+        // What app-router.js does: it reads the address when it first renders,
+        // its effect (after ours, as our parent) patches replaceState to keep
+        // its copy up to date, and it ignores calls whose state has __NA.
+        let routerUrl = '';
+        const original = window.history.replaceState;
+        const here = () => window.location.pathname + window.location.search + window.location.hash;
+
+        function Router({ children }: { children: ReactNode }) {
+            const [initial] = useState(here);
+            useLayoutEffect(() => {
+                routerUrl = initial;
+                original.call(window.history, { __NA: true }, '', initial);
+            }, [initial]);
+            useEffect(() => {
+                window.history.replaceState = (state, unused, url) => {
+                    if (state?.__NA) return original.call(window.history, state, unused, url);
+                    routerUrl = String(url);
+                    original.call(window.history, { ...state, __NA: true }, unused, url);
+                };
+                return () => {
+                    window.history.replaceState = original;
+                };
+            }, []);
+            return children;
+        }
+
+        const wrappers: [string, FC<{ children: ReactNode }>][] = [
+            ['normal mode', Router],
+            ['strict mode', ({ children }) => <StrictMode><Router>{children}</Router></StrictMode>],
+        ];
+
+        beforeEach(() => jest.useFakeTimers());
+        afterEach(() => jest.useRealTimers());
+
+        it.each(wrappers)('takes the link out of the router too, in %s', (_mode, wrapper) => {
+            open(`/tides?units=ft#d=${FIRST}`);
+            renderHook(() => useGaugeLinks(), { wrapper });
+            expect(here()).toBe('/tides?units=ft');
+            act(() => jest.runAllTimers());
+            expect(routerUrl).toBe('/tides?units=ft');
+            expect(here()).toBe('/tides?units=ft');
+        });
+
+        it('keeps an address that changed in the meantime', () => {
+            open(`/#d=${FIRST}`);
+            renderHook(() => useGaugeLinks(), { wrapper: Router });
+            original.call(window.history, null, '', '/other?a=1#about');
+            act(() => jest.runAllTimers());
+            expect(here()).toBe('/other?a=1#about');
+            expect(routerUrl).toBe('/other?a=1#about');
+        });
+
+        it('still links a gauge whose link was opened in the meantime', () => {
+            open(`/#d=${FIRST}`);
+            const { result } = renderHook(() => useGaugeLinks(), { wrapper: Router });
+            original.call(window.history, null, '', `/#d=${SECOND}`);
+            act(() => jest.runAllTimers());
+            act(() => {
+                window.dispatchEvent(new HashChangeEvent('hashchange'));
+            });
+            expect(result.current.gauges.map((gauge) => gauge.secret)).toEqual([FIRST, SECOND]);
+            expect(result.current.selected?.secret).toBe(SECOND);
+            expect(here()).toBe('/');
+            expect(routerUrl).toBe('/');
+        });
+
+        it('does nothing later once unmounted', () => {
+            open(`/#d=${FIRST}`);
+            const { unmount } = renderHook(() => useGaugeLinks());
+            unmount();
+            expect(jest.getTimerCount()).toBe(0);
+        });
+
+        it('leaves the address alone when there was no link', () => {
+            const replace = jest.spyOn(window.history, 'replaceState');
+            renderHook(() => useGaugeLinks());
+            act(() => jest.runAllTimers());
+            expect(replace).not.toHaveBeenCalled();
+        });
+    });
+
+    it('says a stored gauge is linked even when the browser cannot store more', () => {
+        store({ secret: FIRST, label: 'Kitchen' });
+        refuseToStore();
+        open(`/#d=${FIRST}`);
+        const { result } = renderHook(() => useGaugeLinks());
+        expect(result.current.notice).toEqual(LINKED);
+        expect(result.current.selected).toEqual({ secret: FIRST, label: 'Kitchen' });
+
+        // One that isn't stored is still reported, and doesn't change the answer for the first.
+        follow(SECOND);
+        expect(result.current.notice).toEqual(FORGETFUL);
+        follow(SECOND);
+        expect(result.current.notice).toEqual(FORGETFUL);
+        follow(FIRST);
+        expect(result.current.notice).toEqual(LINKED);
+        expect(result.current.gauges).toHaveLength(2);
     });
 });
