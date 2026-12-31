@@ -23,6 +23,7 @@ NOAA Tides & Currents API
 Go Lambda (backend/)  ── GraphQL at api.flowebb.com/graphql
   ├─ in-memory LRU cache
   ├─ DynamoDB: tide prediction cache (TTL)
+  ├─ DynamoDB: device-settings table for gauge setup (TTL; not used yet)
   └─ S3: station list cache
         │
         ├──────────────► Web app (web/): static site on S3 + CloudFront at
@@ -46,6 +47,13 @@ Go Lambda (backend/)  ── GraphQL at api.flowebb.com/graphql
 The API exposes two queries: `stations(lat, lon, limit)` and
 `tides(stationId, startDateTime, endDateTime)`. Responses include water level,
 tide type (rising/falling), predictions, and high/low extremes.
+
+API Gateway throttles the whole API to 100 requests per second, with bursts
+of 200.
+
+The `device-settings` table (key `deviceKey`, expiry attribute `ttl`) will hold
+settings chosen for a tide gauge on the website. The Lambda may use it and gets
+its name in `DEVICE_SETTINGS_TABLE`; the backend does not read or write it yet.
 
 ## The API contract
 

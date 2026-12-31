@@ -1,8 +1,8 @@
 # FlowEbb infrastructure
 
 Terraform for every FlowEbb AWS resource: the GraphQL Lambda and API Gateway,
-DynamoDB and S3 caches, the web app and landing page (S3 + CloudFront), DNS,
-certificates, IAM, and the GitHub Actions OIDC role.
+DynamoDB and S3 caches, the gauge settings table, the web app and landing page
+(S3 + CloudFront), DNS, certificates, IAM, and the GitHub Actions OIDC role.
 
 Rules for contributors and agents are in [`CLAUDE.md`](CLAUDE.md). Read it
 before changing anything here.
@@ -23,7 +23,7 @@ terraform/
     ├── github_actions/   # GitHub OIDC provider and role flowebb-github-actions-prod
     ├── iam/              # Lambda execution role and policies
     ├── lambda_build/     # Lambda build configuration
-    ├── storage/          # web app bucket, station-list bucket, DynamoDB caches, CloudFront logs
+    ├── storage/          # web app bucket, station-list bucket, DynamoDB caches and gauge settings, CloudFront logs
     └── www_site/         # landing page (www.flowebb.com): bucket, CloudFront, apex redirect, DNS
 ```
 

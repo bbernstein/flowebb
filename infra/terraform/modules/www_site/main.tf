@@ -38,10 +38,6 @@ resource "aws_cloudfront_function" "apex_redirect" {
   code    = file("${path.module}/apex-redirect.js")
 }
 
-data "aws_cloudfront_cache_policy" "caching_optimized" {
-  name = "Managed-CachingOptimized"
-}
-
 resource "aws_cloudfront_distribution" "www" {
   enabled             = true
   is_ipv6_enabled     = true
@@ -61,7 +57,10 @@ resource "aws_cloudfront_distribution" "www" {
     target_origin_id       = "www"
     viewer_protocol_policy = "redirect-to-https"
     compress               = true
-    cache_policy_id        = data.aws_cloudfront_cache_policy.caching_optimized.id
+    # AWS's managed CachingOptimized policy, the same ID in every account. A data
+    # lookup would be postponed by this module's depends_on whenever storage has a
+    # pending change, and would plan as null.
+    cache_policy_id = "658327ea-f89d-4fab-a63d-7e88639e58f6"
 
     function_association {
       event_type   = "viewer-request"

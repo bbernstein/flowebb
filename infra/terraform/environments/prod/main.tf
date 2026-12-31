@@ -79,12 +79,13 @@ module "iam" {
 module "compute" {
   source = "../../modules/compute"
 
-  project_name           = var.project_name
-  environment            = var.environment
-  lambda_role_arn        = module.iam.lambda_role_arn
-  station_list_bucket_id = module.storage.station_list_bucket_id
-  frontend_domain        = var.frontend_domain
-  log_retention_days     = 30
+  project_name               = var.project_name
+  environment                = var.environment
+  lambda_role_arn            = module.iam.lambda_role_arn
+  station_list_bucket_id     = module.storage.station_list_bucket_id
+  device_settings_table_name = module.storage.device_settings_table_name
+  frontend_domain            = var.frontend_domain
+  log_retention_days         = 30
 
   depends_on = [module.iam]
 }

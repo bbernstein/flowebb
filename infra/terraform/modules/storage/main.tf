@@ -116,6 +116,29 @@ resource "aws_dynamodb_table" "tide_predictions_cache" {
   }
 }
 
+# Settings chosen for a tide gauge on the website. The gauge reads them every
+# hour, which does not remove them; an item expires 365 days after its last save
+resource "aws_dynamodb_table" "device_settings" {
+  name         = "device-settings"
+  billing_mode = "PAY_PER_REQUEST"
+  hash_key     = "deviceKey"
+
+  attribute {
+    name = "deviceKey"
+    type = "S"
+  }
+
+  ttl {
+    attribute_name = "ttl"
+    enabled        = true
+  }
+
+  tags = {
+    Name        = "device-settings"
+    Environment = var.environment
+  }
+}
+
 # Add S3 bucket for CloudFront logs
 resource "aws_s3_bucket" "cloudfront_logs" {
   bucket = "${var.project_name}-cloudfront-logs-${var.environment}"
