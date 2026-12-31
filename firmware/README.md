@@ -174,8 +174,9 @@ The gauge does not use `wifi_credentials.h`. Wi-Fi is set up from the phone.
    the app, scan the code. If scanning fails, pick the `PROV_` device by name
    and type the PIN. The PIN is new at every boot.
 3. Pick a 2.4 GHz Wi-Fi network (the chip has no 5 GHz) and enter its password.
-4. The screen then says "Choose your station" with a QR code for the settings
-   page and its address. Open it on a phone on the same Wi-Fi.
+4. The screen then says "Choose your station" with a QR code and the address of
+   the gauge's settings page. Open that address on a phone on the same Wi-Fi.
+   The QR code holds the gauge's private link to app.flowebb.com (see below).
 
 ### Settings page
 
@@ -191,10 +192,23 @@ Choosing a different station deletes the stored tides and downloads the new
 station's, so it needs the internet. While a tide download is running, the
 station list can take longer to load, or fail; try again.
 
-After each power-up, once it has joined Wi-Fi, the screen shows the settings QR
-code for 20 seconds, unless a station was saved since power-up. So the page can
-always be reached again. The page doesn't answer in the first 10 seconds after
+After each power-up, once it has joined Wi-Fi, the screen shows the QR code and
+the page's address for 20 seconds, unless a station was saved since power-up. So
+the page can always be reached again. The page doesn't answer in the first 10 seconds after
 power-up; it loads once they are over.
+
+### Private link
+
+The QR code opens `https://app.flowebb.com/#d=<secret>`. The gauge makes the
+secret from 16 random bytes the first time it is on Wi-Fi and keeps it in flash.
+Anyone who has the link can change the gauge, so treat a photo of the code like a
+password. The gauge never prints or serves the link; only its own screen shows
+it. "Make a new private link" on the settings page replaces it and cuts off every
+phone and browser linked before; unplug the gauge and plug it back in to see the
+new code. Resetting Wi-Fi keeps the link.
+
+If the link can't be saved in flash, the QR code opens the settings page instead,
+and the gauge tries again at the next power-up.
 
 ### Stored tides and working offline
 
@@ -220,7 +234,7 @@ connection returns. It only needs to know the time:
 | Wi-Fi or internet lost while running | Stored tides and moon, as before |
 | Power-up without Wi-Fi, time known (clock module) | Stored tides and moon at once |
 | Power-up without Wi-Fi, time unknown | "Joining Wi-Fi", then "Can't join Wi-Fi" after 30 s |
-| Power-up with Wi-Fi but no internet, time unknown | The settings QR code, "Getting the time", then "Can't get the time / Needs the internet" 2 minutes after joining |
+| Power-up with Wi-Fi but no internet, time unknown | The QR code, "Getting the time", then "Can't get the time / Needs the internet" 2 minutes after joining |
 
 A board without a clock module forgets the time when the power is cut, so it
 needs the internet once after that. If no chosen screen has anything to show
@@ -295,8 +309,8 @@ Saves what the LCD shows as a PNG. Opening the port restarts the board, so it
 waits first (use about 40 seconds to see the real screens). The board reports
 that restart as a power-on, so treat it like unplugging: three in a row within
 10 seconds of starting open pairing (the old Wi-Fi comes back after 15 minutes
-if nobody pairs). A capture of the pairing screen always shows PIN 00000000, never the real
-one.
+if nobody pairs). A capture of the pairing screen always shows PIN 00000000, and
+the QR code always holds a made-up link, never the real ones.
 
 ### Tests
 

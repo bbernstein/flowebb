@@ -5,11 +5,11 @@ Usage (from firmware/):
 
 Opening the port restarts the board, so this waits WAIT_S seconds (default 5)
 before the capture. Use about 40 to see the real screens: after joining Wi-Fi
-the board shows the settings QR code for 20 seconds first.
+the board shows its QR code for 20 seconds first.
 
 KEY is sent before the capture: 1 for the tide or 2 for the moon with made-up
 data, 0 for the normal screens. The pairing screen is captured with PIN
-00000000, never the real one.
+00000000 and the QR code with a made-up link, never the real ones.
 
 A restart may count as unplugging. Three in a row within 10 seconds of starting
 open Wi-Fi pairing (the old Wi-Fi comes back after 15 minutes if nobody pairs),

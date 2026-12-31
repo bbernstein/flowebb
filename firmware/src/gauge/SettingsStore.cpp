@@ -2,11 +2,33 @@
 
 #include <Preferences.h>
 
+#include "core/DeviceKey.h"
+
 namespace {
 const char* NS = "gauge";
 const char* KEY_SETTINGS = "settings";
 const char* KEY_RUNS = "runs";
 const char* KEY_OLD_WIFI = "oldWifi";
+const char* KEY_LINK = "link";
+const char* KEY_LINK_VERSION = "linkVer";
+
+std::string loadText(const char* key) {
+    Preferences p;
+    if (!p.begin(NS, true)) return "";
+    // Checked first, because reading a missing key logs an error.
+    const String text = p.isKey(key) ? p.getString(key, "") : String();
+    p.end();
+    return text.c_str();
+}
+
+bool saveText(const char* key, const std::string& text) {
+    Preferences p;
+    if (!p.begin(NS, false)) return false;
+    // putString returns the bytes written, 0 on failure.
+    const size_t written = p.putString(key, text.c_str());
+    p.end();
+    return written == text.size();
+}
 }  // namespace
 
 namespace SettingsStore {
@@ -72,5 +94,16 @@ bool deleteOldWifi() {
     p.end();
     return gone;
 }
+
+std::string loadSecret() {
+    const std::string secret = loadText(KEY_LINK);
+    return validSecret(secret) ? secret : "";
+}
+
+bool saveSecret(const std::string& secret) { return saveText(KEY_LINK, secret); }
+
+std::string loadHandledVersion() { return loadText(KEY_LINK_VERSION); }
+
+bool saveHandledVersion(const std::string& version) { return saveText(KEY_LINK_VERSION, version); }
 
 }  // namespace SettingsStore

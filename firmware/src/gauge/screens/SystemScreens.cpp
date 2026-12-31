@@ -21,17 +21,22 @@ void pairing(LGFX_Sprite& canvas, const char* name, const char* pin, WifiSetup::
     drawText(canvas, pin, CENTER, 215, &fonts::FreeSansBold12pt7b, C_NOW);
 }
 
-void settingsLink(LGFX_Sprite& canvas, const char* title, const char* ip, const char* hostName) {
+void settingsLink(LGFX_Sprite& canvas, const char* title, const char* code, const char* address,
+                  const char* hostName) {
+    // 4 px modules and a white margin of 4 modules, which phones need. The
+    // website link makes 29x29 modules, exactly 116 px. The gauge's own address
+    // makes 25x25, centered in the same space. The square leaves so little of
+    // the round screen that the lines around it can't be larger or further out.
+    const int modules = 116, margin = 16, square = modules + 2 * margin;
+    const int x = CENTER - square / 2, y = 38;
     char line[48];
     canvas.fillScreen(rgb(C_BG));
-    drawText(canvas, title, CENTER, 38, &fonts::FreeSans9pt7b, C_TEXT);
-    snprintf(line, sizeof(line), "http://%s/", ip);
-    // 4 px modules and a white margin of nearly 4 modules, which phones need.
-    canvas.fillRect(56, 52, 128, 128, TFT_WHITE);
-    canvas.qrcode(line, 64, 60, 112, 2);
-    drawText(canvas, ip, CENTER, 193, &fonts::FreeSans9pt7b, C_NOW);
+    drawText(canvas, title, CENTER, 26, &fonts::Font2, C_TEXT);
+    canvas.fillRect(x, y, square, square, TFT_WHITE);
+    canvas.qrcode(code, x + margin, y + margin, modules, 2);
+    drawText(canvas, address, CENTER, 197, &fonts::FreeSans9pt7b, C_NOW);
     snprintf(line, sizeof(line), "%s.local", hostName);
-    drawText(canvas, line, CENTER, 212, &fonts::Font2, C_DIM);
+    drawText(canvas, line, CENTER, 211, &fonts::Font2, C_DIM);
 }
 
 void message(LGFX_Sprite& canvas, const char* title, const char* line1, const char* line2) {

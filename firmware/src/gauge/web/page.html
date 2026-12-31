@@ -80,6 +80,9 @@
   <p class="note muted" id="why" role="status" aria-live="polite"></p>
   <p class="note" id="saveMsg" role="status" aria-live="polite"></p>
 
+  <p><button type="button" class="linkish" id="link">Make a new private link</button></p>
+  <p class="note" id="linkMsg" role="status" aria-live="polite"></p>
+
   <p><button type="button" class="linkish" id="wifi">Set up Wi-Fi again</button></p>
   <p class="note" id="wifiMsg" role="status" aria-live="polite"></p>
 </main>
@@ -98,7 +101,8 @@ const $ = (id) => document.getElementById(id);
 const el = {
   current: $('current'), pending: $('pending'), search: $('search'), stationMsg: $('stationMsg'), retry: $('retry'),
   results: $('results'), screens: $('screens'), intervalBox: $('intervalBox'), interval: $('interval'),
-  save: $('save'), why: $('why'), saveMsg: $('saveMsg'), wifi: $('wifi'), wifiMsg: $('wifiMsg'),
+  save: $('save'), why: $('why'), saveMsg: $('saveMsg'),
+  link: $('link'), linkMsg: $('linkMsg'), wifi: $('wifi'), wifiMsg: $('wifiMsg'),
 };
 
 let queue = Promise.resolve();
@@ -371,6 +375,21 @@ async function save() {
   }
 }
 
+async function makeNewLink() {
+  if (!confirm('Make a new private link? Every phone and browser linked to this gauge will be cut off.')) return;
+  el.link.disabled = true;
+  setMsg(el.linkMsg, 'Making a new link…');
+  try {
+    const reply = await request('POST', '/api/link/new');
+    if (reply.status !== 200) throw new Error(refusal(reply));
+    setMsg(el.linkMsg, 'Done. To see the new code, unplug the gauge and plug it back in.');
+  } catch (e) {
+    setMsg(el.linkMsg, e.message, true);
+  } finally {
+    el.link.disabled = false;
+  }
+}
+
 async function forgetWifi() {
   if (!confirm('Forget the Wi-Fi? The gauge will restart and need to be set up again.')) return;
   el.wifi.disabled = true;  // comes back only on failure: after success the device restarts
@@ -389,6 +408,7 @@ el.search.addEventListener('input', renderResults);
 el.interval.addEventListener('change', () => { if (!state.saving) edited(); });
 el.retry.addEventListener('click', start);
 el.save.addEventListener('click', save);
+el.link.addEventListener('click', makeNewLink);
 el.wifi.addEventListener('click', forgetWifi);
 refreshForm();
 start();

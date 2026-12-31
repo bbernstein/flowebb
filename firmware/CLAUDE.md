@@ -29,7 +29,7 @@ section says "gauge", it is about the LED device.
 | `src/config/config.h` | station ID, location, timing, LED settings (committed) |
 | `src/config/wifi_credentials.h.template` | template for Wi-Fi credentials and `TIDE_API_ENDPOINT` |
 | `src/gauge/` | the tide gauge: its own `main.cpp`, Wi-Fi setup (`WifiSetup.*`), settings server and storage (`SettingsStore.*`), tide client, background downloads (`TideFetcher.*`), weeks of tides in flash (`TideStore.*`), optional clock module (`RtcClock.*`) |
-| `src/gauge/core/` | gauge logic with no Arduino or LovyanGFX includes, tested on the Mac: `chooseView`, request reader, settings and tide parsing, moon and moon picture, chart maths, week storage format, rules for stored files, download planning and pacing, retry timing, clock module registers, the old Wi-Fi copy check |
+| `src/gauge/core/` | gauge logic with no Arduino or LovyanGFX includes, tested on the Mac: `chooseView`, request reader, private link and its key, settings and tide parsing, moon and moon picture, chart maths, week storage format, rules for stored files, download planning and pacing, retry timing, clock module registers, the old Wi-Fi copy check |
 | `src/gauge/screens/` | what each screen draws (tide, moon, system messages) |
 | `src/gauge/web/` | the settings page and its search code, embedded in the firmware |
 | `tools/gauge_screenshot.py` | saves what the gauge LCD shows as a PNG |
@@ -83,8 +83,9 @@ not build the ESP32 image, so run `pio run` yourself before reporting.
   ([0026](../docs/decisions/0026-device-graphql-contract.md)).
 - Gauge: `src/gauge/core/` must not include `Arduino.h` or LovyanGFX. Gauge
   code must compile as C++11 (the device build), though native tests are C++17.
-  Never log or print the pairing PIN, Wi-Fi name or Wi-Fi password. Nothing in
-  `src/gauge/` may change the LED device, and the LED device must not read `gauge/`.
+  Never log or print the pairing PIN, Wi-Fi name or Wi-Fi password, or the
+  private link, its secret or its key (`core/DeviceKey.h`). Never serve them in
+  an HTTP answer either. Nothing in `src/gauge/` may change the LED device, and the LED device must not read `gauge/`.
 - Gauge: the settings server's request reader relies on protected members of
   Arduino core 2.0.17 and the Wi-Fi scan fix relies on that core's internals.
   Do not change the `espressif32@6.9.0` pin without checking both.

@@ -17,6 +17,7 @@
 #include "TideStore.h"
 #include "WifiSetup.h"
 #include "core/ChartMath.h"
+#include "core/DeviceKey.h"
 #include "core/DownloadPace.h"
 #include "core/ElapsedMs.h"
 #include "core/RetryTiming.h"
@@ -49,6 +50,11 @@ static bool stationSavedThisBoot = false;  // the owner just used the page
 // FlowEbb last answered (or power-up, or when a station was first chosen), and
 // the Wi-Fi radio last started.
 static ElapsedMs sinceContact, sinceRadioStart;
+
+// The private link's secret, only ever one that is saved in flash, and its key.
+// Both are "" until the first join, or if it can't be saved. For the LCD and
+// FlowEbb only: never log, print or serve them.
+static std::string linkSecret, linkKey;
 
 // The screens picked in settings, in that order. `rotation` indexes this list.
 static const Screen* chosen[MAX_SCREENS];
@@ -109,6 +115,35 @@ static bool applySettings(const GaugeSettings& next) {
     return true;
 }
 
+static void useSecret(const std::string& secret) {
+    linkSecret = secret;
+    linkKey = deviceKey(secret);
+    redrawNow = true;
+}
+
+// Cuts off everyone who has the old link. Changes nothing if flash can't be
+// written: a link that is gone after a restart would strand whoever scanned it.
+// Only while Wi-Fi is on, because the chip's random numbers need the radio.
+static bool makeNewLink() {
+    uint8_t bytes[SECRET_BYTES];
+    esp_fill_random(bytes, sizeof(bytes));
+    const std::string secret = base64url(bytes, sizeof(bytes));
+    if (!SettingsStore::saveSecret(secret)) return false;
+    useSecret(secret);
+    return true;
+}
+
+// Called once per power-up, so flash that can't be written isn't tried over and
+// over. Without a link the QR code opens the gauge's own page.
+static void loadOrMakeLink() {
+    const std::string saved = SettingsStore::loadSecret();
+    if (!saved.empty()) {
+        useSecret(saved);
+    } else if (!makeNewLink()) {
+        Serial.println("Can't save a private link, trying again after a restart");
+    }
+}
+
 static void forgetWifi();
 
 static void startSettingsServer() {
@@ -117,6 +152,7 @@ static void startSettingsServer() {
     hooks.apply = applySettings;
     hooks.tideStatus = []() { return tideStatus(tides, tideTried, time(nullptr)); };
     hooks.forget = forgetWifi;
+    hooks.newLink = makeNewLink;
     SettingsServer::begin(hooks);
 }
 
@@ -223,14 +259,20 @@ static Frame chooseFrame(int64_t now) {
     return frame;
 }
 
-static void drawSettingsLink(const char* title) {
+// The code opens the website, or the gauge's own page if there is no secret.
+static void drawSettingsLink(const char* title, const std::string& shownSecret) {
     // Kept for a drop while the code is showing, when the address reads 0.0.0.0.
     static String ip;
     if (WifiSetup::online()) ip = WiFi.localIP().toString();
-    SystemScreens::settingsLink(canvas, title, ip.c_str(), WifiSetup::hostName());
+    const std::string own = ip.c_str();
+    const bool linked = !shownSecret.empty();
+    const std::string code = linked ? privateLink(shownSecret) : "http://" + own + "/";
+    const std::string address = linked ? "or " + own : own;
+    SystemScreens::settingsLink(canvas, title, code.c_str(), address.c_str(), WifiSetup::hostName());
 }
 
-static void draw(const Frame& frame, const ScreenContext& ctx, const char* shownPin) {
+static void draw(const Frame& frame, const ScreenContext& ctx, const char* shownPin,
+                 const std::string& shownSecret) {
     switch (frame.view) {
         case View::Pairing:
             SystemScreens::pairing(canvas, WifiSetup::pairingName(), shownPin, WifiSetup::pairState());
@@ -242,7 +284,7 @@ static void draw(const Frame& frame, const ScreenContext& ctx, const char* shown
             SystemScreens::message(canvas, "Can't join Wi-Fi", "To set up again, unplug it", "within 10 s, 3 times");
             break;
         case View::ChooseStation:
-            drawSettingsLink("Choose your station");
+            drawSettingsLink("Choose your station", shownSecret);
             break;
         case View::GettingTime:
             SystemScreens::message(canvas, "Getting the time", "", "");
@@ -251,7 +293,7 @@ static void draw(const Frame& frame, const ScreenContext& ctx, const char* shown
             SystemScreens::message(canvas, "Can't get the time", "Needs the internet", "Trying again");
             break;
         case View::SettingsReminder:
-            drawSettingsLink("Settings");
+            drawSettingsLink("Settings", shownSecret);
             break;
         case View::Screens:
             frame.screen->draw(canvas, ctx);
@@ -413,6 +455,7 @@ void loop() {
 
     if (WifiSetup::online() && !serving) {
         serving = true;
+        loadOrMakeLink();
         startSettingsServer();
     }
     // Answering the phone can block for longer than a quick restart lasts. It
@@ -448,12 +491,13 @@ void loop() {
         redrawNow = false;
         shown = frame;
         drawnAt = millis();
-        draw(frame, ctx, WifiSetup::pin());
+        draw(frame, ctx, WifiSetup::pin(), linkSecret);
         canvas.pushSprite(0, 0);
     }
     if (shot) {
-        // Drawn again because a screenshot must never carry the real PIN.
-        draw(frame, ctx, "00000000");
+        // Drawn again because a screenshot must never carry the real PIN
+        // or private link.
+        draw(frame, ctx, "00000000", DUMMY_SECRET);
         dumpCanvas();
     }
     delay(20);

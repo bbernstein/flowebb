@@ -12,6 +12,7 @@ struct Hooks {
     std::function<bool(const GaugeSettings&)> apply;  // saves; false if saving failed
     std::function<TideStatus()> tideStatus;
     std::function<void()> forget;  // clears the Wi-Fi and restarts; called after the phone has its answer
+    std::function<bool()> newLink;  // replaces the private link; false if saving failed
 };
 
 void begin(Hooks);  // call once Wi-Fi is up; it keeps working after drops
