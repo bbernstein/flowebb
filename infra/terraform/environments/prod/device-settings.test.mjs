@@ -100,6 +100,7 @@ test('API is throttled', () => {
   assert.ok(settings, 'the stage has default_route_settings');
   assert.match(settings, /^\s*throttling_rate_limit\s*=\s*100\s*$/m);
   assert.match(settings, /^\s*throttling_burst_limit\s*=\s*200\s*$/m);
+  assert.doesNotMatch(stage, /\bignore_changes\b/, 'Terraform applies the limits');
 });
 
 test('CI role can update a stage that has access logging', () => {
