@@ -111,6 +111,9 @@ export function useGaugeLinks() {
     const rename = useCallback((secret: string, label: string) => {
         const name = label.trim();
         if (!name) return;
+        // Reading the list afresh can add a gauge linked in another tab, which would
+        // otherwise be selected instead.
+        setSelectedSecret(secret);
         write(read().map((gauge) => (gauge.secret === secret ? { secret, label: name } : gauge)));
     }, [read, write]);
 
@@ -119,7 +122,11 @@ export function useGaugeLinks() {
         setNotice(null);
     }, [read, write]);
 
-    const selected = gauges.find((gauge) => gauge.secret === selectedSecret) ?? gauges[0] ?? null;
+    // Otherwise the one linked last. After "Make a new private link" on a gauge, the
+    // older entry is dead: the site can still send to it, but no gauge reads it.
+    const selected = gauges.find((gauge) => gauge.secret === selectedSecret)
+        ?? gauges[gauges.length - 1]
+        ?? null;
 
     return { gauges, selected, notice, select, rename, remove };
 }

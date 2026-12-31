@@ -336,7 +336,7 @@ describe("Home, when picks overlap", () => {
             await openPage();
             await search();
             await press("Tenville");
-            fireEvent.change(screen.getByLabelText("Tide gauge"), { target: { value: "1" } });
+            fireEvent.change(screen.getByLabelText("Tide gauge"), { target: { value: "0" } });
             await settle();
             await answer(10, TEN);
             expectShown(10, "10");

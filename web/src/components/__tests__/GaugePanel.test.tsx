@@ -374,6 +374,67 @@ describe('GaugePanel', () => {
             }
         });
 
+        it('waits for a newer save even after an older one has ended late', async () => {
+            const query = jest.fn(() => ({ data: { deviceSettings: typed(boston) } }));
+            const sent = jest.fn();
+            const { update } = setup([
+                { ...stored(null), result: query, maxUsageCount: 5 },
+                saving(sent, chatham, 60_000),
+                saving(sent, boston, 10 * 60_000),
+                { ...stored(null, await keyOf(OFFICE.secret)), maxUsageCount: 5 },
+            ], { links: linksFor(both), picked: CHATHAM });
+            await screen.findByText(/^Last sent/);
+            const realTimeout = setTimeout;
+            jest.useFakeTimers();
+            try {
+                // Hashing in deviceKey takes real time.
+                const pass = (ms: number) => act(async () => {
+                    await jest.advanceTimersByTimeAsync(ms);
+                    await new Promise((resolve) => realTimeout(resolve, 30));
+                    await jest.advanceTimersByTimeAsync(5);
+                });
+                const leaveAndReturn = () => {
+                    update({ links: linksFor(both, OFFICE), picked: null });
+                    update({ links: linksFor(both, KITCHEN) });
+                };
+                fireEvent.click(sendButton());
+                leaveAndReturn();
+                await pass(31_000); // the load gives up waiting for the first save
+                expect(query).toHaveBeenCalledTimes(2);
+                fireEvent.click(sendButton());
+                await pass(35_000); // the first save has ended, the second has not
+                expect(sent).toHaveBeenCalledTimes(2);
+
+                leaveAndReturn();
+                await pass(1_000);
+                expect(query).toHaveBeenCalledTimes(2);
+                expect(screen.getByRole('progressbar')).toBeInTheDocument();
+            } finally {
+                jest.useRealTimers();
+            }
+        });
+
+        it('leaves no timer behind once the save it waited for has ended', async () => {
+            const { update } = setup([
+                { ...stored(boston), maxUsageCount: 5 },
+                saving(jest.fn(), chatham, 60),
+                stored(null, await keyOf(OFFICE.secret)),
+            ], { links: linksFor(both), picked: CHATHAM });
+            await screen.findByText(/^Last sent/);
+            const started = jest.spyOn(globalThis, 'setTimeout');
+            const cleared = jest.spyOn(globalThis, 'clearTimeout');
+            fireEvent.click(sendButton());
+            update({ links: linksFor(both, OFFICE), picked: null });
+            update({ links: linksFor(both, KITCHEN) });
+
+            const waits = started.mock.calls.flatMap(([, ms], call) => (ms === 30_000 ? [call] : []));
+            expect(waits).toHaveLength(1);
+            const timer = started.mock.results[waits[0]].value;
+            expect(cleared).not.toHaveBeenCalledWith(timer);
+            await screen.findByText(/^Last sent/);
+            expect(cleared).toHaveBeenCalledWith(timer);
+        });
+
         it('loads what is stored if the save failed', async () => {
             const { update } = setup([
                 { ...stored(boston), maxUsageCount: 5 },

@@ -164,7 +164,7 @@ describe("Home with a tide gauge", () => {
             answer = resolve;
         }));
         await press("map click");
-        fireEvent.change(screen.getByLabelText("Tide gauge"), { target: { value: "1" } });
+        fireEvent.change(screen.getByLabelText("Tide gauge"), { target: { value: "0" } });
         await screen.findByText("Pick a station on the map");
         await act(async () => answer([seattle]));
         expect(screen.getByText("Pick a station on the map")).toBeInTheDocument();

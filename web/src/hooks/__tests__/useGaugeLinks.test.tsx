@@ -45,11 +45,11 @@ describe('useGaugeLinks', () => {
         expect(result.current.notice).toBeNull();
     });
 
-    it('loads the stored gauges and selects the first', () => {
+    it('loads the stored gauges and selects the one linked last', () => {
         store({ secret: FIRST, label: 'Kitchen' }, { secret: SECOND, label: 'Office' });
         const { result } = renderHook(() => useGaugeLinks());
         expect(result.current.gauges).toHaveLength(2);
-        expect(result.current.selected).toEqual({ secret: FIRST, label: 'Kitchen' });
+        expect(result.current.selected).toEqual({ secret: SECOND, label: 'Office' });
         expect(result.current.notice).toBeNull();
     });
 
@@ -163,8 +163,31 @@ describe('useGaugeLinks', () => {
     it('selects a gauge', () => {
         store({ secret: FIRST, label: 'Kitchen' }, { secret: SECOND, label: 'Office' });
         const { result } = renderHook(() => useGaugeLinks());
-        act(() => result.current.select(SECOND));
-        expect(result.current.selected).toEqual({ secret: SECOND, label: 'Office' });
+        act(() => result.current.select(FIRST));
+        expect(result.current.selected).toEqual({ secret: FIRST, label: 'Kitchen' });
+    });
+
+    it('selects the one linked last of those left when the selected one is removed', () => {
+        store(
+            { secret: FIRST, label: 'Kitchen' },
+            { secret: SECOND, label: 'Office' },
+            { secret: THIRD, label: 'Boat house' }
+        );
+        const { result } = renderHook(() => useGaugeLinks());
+        act(() => result.current.select(FIRST));
+        act(() => result.current.remove(FIRST));
+        expect(result.current.selected?.secret).toBe(THIRD);
+        act(() => result.current.remove(THIRD));
+        expect(result.current.selected?.secret).toBe(SECOND);
+    });
+
+    it('keeps the selected gauge when a rename brings in one linked in another tab', () => {
+        store({ secret: FIRST, label: 'Kitchen' });
+        const { result } = renderHook(() => useGaugeLinks());
+        store({ secret: FIRST, label: 'Kitchen' }, { secret: SECOND, label: 'Office' });
+        act(() => result.current.rename(FIRST, 'Galley'));
+        expect(result.current.gauges).toHaveLength(2);
+        expect(result.current.selected).toEqual({ secret: FIRST, label: 'Galley' });
     });
 
     it('renames a gauge, ignoring a blank name', () => {
