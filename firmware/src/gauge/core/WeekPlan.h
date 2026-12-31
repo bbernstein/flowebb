@@ -31,6 +31,12 @@ const WeekInfo* findWeek(const std::vector<WeekInfo>&, int32_t week);
 // A patchy answer never replaces a complete week. `stored` is null if there is none.
 bool shouldReplace(const WeekInfo* stored, bool newComplete);
 
+// Whether an answer for a week lets the next download start soon. One that fills
+// an empty place does, even with gaps, so that they don't slow down the first
+// fill. One with gaps for a stored week doesn't, or it would be asked for again
+// at once. `stored` is what was there before, null if nothing.
+bool goodForPace(const WeekInfo* stored, bool newComplete);
+
 // The time around now that is kept in memory for the screens.
 constexpr int64_t SHOW_BEFORE_S = 13 * 3600;
 constexpr int64_t SHOW_AFTER_S = 49 * 3600;

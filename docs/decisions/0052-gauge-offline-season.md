@@ -48,8 +48,10 @@ for tides, "The loop waits while the device talks to the API".
 - One week per request, with 2 hours added at each end, in a task of its own,
   so the screen keeps moving. One secure connection at a time; the station list
   for the settings page waits up to 15 s for it.
-- Missing weeks come first, nearest first, then an incomplete current or next
-  week. A power cut continues from the last whole week.
+- Missing weeks come first, nearest first, then incomplete ones, nearest first.
+  The farthest week waits for the 12-hour turn below, except that the next week
+  never waits if it is incomplete. A power cut continues from the last whole
+  week.
 - Every 12 hours one more week: the farthest one if it is missing, else the one
   fetched longest ago. All are replaced about once a month. The 12 hours count
   from the newest complete week, so one week that stays incomplete can't stop
@@ -83,6 +85,8 @@ stored and shown; it only costs repeat downloads.
 - Wi-Fi: every 30 s for 10 minutes, then every 5 minutes.
 - Downloads: after 1 minute, doubling to 1 hour, each wait randomly between half
   and all of that. After a good one, the next may start in 5 s.
+- An incomplete answer for a week not stored yet counts as good, so gaps don't
+  slow the first fill. One for a week already stored counts as a failure.
 - After a day with no answer from FlowEbb the Wi-Fi radio is turned off and on,
   at most once a day. An error from the API counts as an answer. A request that
   got no answer, or an answer that can't be read, does not.
@@ -130,6 +134,10 @@ firmware. No schema or backend change. The gauge now asks for different windows
 ## Consequences
 
 - The first fill is about 57 requests, and about 100 a month follow.
+- Weeks that never become complete are asked for without end. In simulations a
+  station where every week is like that costs about 33 requests a day, and one
+  with only some such weeks up to about 44. They also slow the repair of weeks
+  farther out, because every good download starts again with the nearest.
 - After a power cut without a clock module, the gauge needs the internet to get
   the time before it can show the stored tides.
 - Gauges are still updated only by USB cable.

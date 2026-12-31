@@ -41,7 +41,8 @@ int32_t nextWeek(const std::vector<WeekInfo>& have, int64_t now, int weeksAhead,
     for (int32_t week = current; week < farthest; week++) {
         if (!findWeek(kept, week)) candidates.push_back(week);
     }
-    for (int32_t week = current; week <= current + 1; week++) {
+    // The next week is retried even when it is the farthest, as it is without flash.
+    for (int32_t week = current; week < farthest || week <= current + 1; week++) {
         const WeekInfo* w = findWeek(kept, week);
         if (w && !w->complete) candidates.push_back(week);
     }
@@ -73,6 +74,8 @@ int32_t nextWeek(const std::vector<WeekInfo>& have, int64_t now, int weeksAhead,
 bool shouldReplace(const WeekInfo* stored, bool newComplete) {
     return !stored || !stored->complete || newComplete;
 }
+
+bool goodForPace(const WeekInfo* stored, bool newComplete) { return !stored || newComplete; }
 
 bool showAgainDue(int64_t takenAt, int64_t now) {
     constexpr int64_t HOUR = 3600;

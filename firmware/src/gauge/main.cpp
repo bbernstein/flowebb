@@ -134,12 +134,13 @@ static void finishDownload(int64_t now) {
     // The station can change during a download. Then the answer is no use, and
     // says nothing about the new station.
     const bool wanted = answer.stationId == settings.station.id;
-    // A week with gaps counts as a failure, or it would be asked for again at once.
-    const bool complete = answer.result == ParseResult::Ok && answer.data.complete();
-    downloadPace.ended(complete || !wanted, millis(), esp_random());
+    const bool ok = answer.result == ParseResult::Ok;
+    const bool complete = ok && answer.data.complete();
+    const WeekInfo* stored = findWeek(TideStore::weeks(), answer.week);  // only good until save()
+    downloadPace.ended(!wanted || (ok && goodForPace(stored, complete)), millis(), esp_random());
     if (!wanted) return;
 
-    if (answer.result == ParseResult::Ok && shouldReplace(findWeek(TideStore::weeks(), answer.week), complete)) {
+    if (ok && shouldReplace(stored, complete)) {
         // Can fail to reach flash, but then it is still kept in memory.
         TideStore::save(answer.data, now);
         takeTides(now);

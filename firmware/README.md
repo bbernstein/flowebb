@@ -202,13 +202,15 @@ The gauge keeps this week and the next 57 in its flash. It downloads them one
 week at a time in the background, nearest first, while the screen and the page
 keep working. The 58th week follows 12 hours after the rest. After that it
 downloads one week every 12 hours, so all of them are replaced about once a
-month. A power cut continues from the last whole week.
+month. A week that came with gaps is stored anyway and asked for again soon,
+except the farthest, which waits for its 12-hour turn. A power cut continues
+from the last whole week.
 
 A passing flash error doesn't need a restart. After a failed write the gauge
 keeps this week and the next in memory, and tries flash again with every
-download. While online, the next one comes within about 12 hours. A file it can't read is kept and tried again
-every hour while its week is around now. The serial monitor says when writing
-starts to fail and when it works again.
+download. While online, the next one comes within about 12 hours. A file it
+can't read is kept and tried again every hour while its week is around now. The
+serial monitor says when writing starts to fail and when it works again.
 
 Without internet it shows the stored tides, and catches up by itself when the
 connection returns. It only needs to know the time:
@@ -252,8 +254,8 @@ schematic first.**
 The board's motion sensor shares those two pins. There is nothing to set: the
 gauge looks for the module at every start, up to five times in 0.2 s, and
 corrects it each time the internet gives the time. It ignores the module's time
-if the module says it lost power. The serial monitor says `Clock module: found`, `found, time not set` or
-`not found`.
+if the module says it lost power. The serial monitor says `Clock module: found`,
+`found, time not set` or `not found`.
 
 ### Resetting Wi-Fi
 

@@ -1,8 +1,10 @@
 #include <unity.h>
 
+#include <map>
 #include <set>
 #include <vector>
 
+#include "gauge/core/DownloadPace.h"
 #include "gauge/core/TideWeek.h"
 #include "gauge/core/WeekPlan.h"
 
@@ -125,10 +127,41 @@ void test_incomplete_week_is_the_only_fetch_while_the_others_are_fresh() {
     TEST_ASSERT_EQUAL_INT32(CUR, next(have, 1));
 }
 
-void test_incomplete_weeks_further_out_wait_their_turn() {
+void test_incomplete_weeks_further_out_are_refetched_without_waiting() {
     std::vector<WeekInfo> have = full(NOW);
     at(have, CUR + 2).complete = false;
+    TEST_ASSERT_EQUAL_INT32(CUR + 2, next(have));
+}
+
+void test_incomplete_weeks_are_refetched_nearest_first_and_failures_rotate() {
+    std::vector<WeekInfo> have = full(NOW);
+    for (int32_t w : {CUR + 40, CUR + 1, FAR_WEEK - 1}) at(have, w).complete = false;
+    TEST_ASSERT_EQUAL_INT32(CUR + 1, next(have, 0));
+    TEST_ASSERT_EQUAL_INT32(CUR + 40, next(have, 1));
+    TEST_ASSERT_EQUAL_INT32(FAR_WEEK - 1, next(have, 2));
+    TEST_ASSERT_EQUAL_INT32(CUR + 1, next(have, 3));
+}
+
+void test_missing_weeks_come_before_incomplete_ones() {
+    std::vector<WeekInfo> have = full(NOW);
+    at(have, CUR).complete = false;
+    at(have, CUR + 5).complete = false;
+    drop(have, CUR + 30);
+    TEST_ASSERT_EQUAL_INT32(CUR + 30, next(have, 0));
+    TEST_ASSERT_EQUAL_INT32(CUR, next(have, 1));
+    TEST_ASSERT_EQUAL_INT32(CUR + 5, next(have, 2));
+}
+
+void test_the_farthest_incomplete_week_waits_for_the_refresh_turn() {
+    std::vector<WeekInfo> have = full(NOW);
+    at(have, FAR_WEEK).complete = false;
     TEST_ASSERT_EQUAL_INT32(NO_WEEK, next(have));
+    TEST_ASSERT_EQUAL_INT32(FAR_WEEK, nextWeek(have, NOW + REFRESH_EVERY_S, WEEKS_AHEAD, 0));
+}
+
+void test_without_flash_an_incomplete_next_week_is_still_refetched() {
+    const std::vector<WeekInfo> have = {{CUR, NOW, true}, {CUR + 1, NOW, false}};
+    TEST_ASSERT_EQUAL_INT32(CUR + 1, nextWeek(have, NOW, 1, 0));
 }
 
 void test_failures_rotate_through_missing_weeks() {
@@ -236,6 +269,93 @@ void test_anything_replaces_a_missing_or_incomplete_week() {
     TEST_ASSERT_TRUE(shouldReplace(&patchy, false));
 }
 
+void test_only_gaps_in_a_stored_week_slow_the_downloads() {
+    const WeekInfo complete = {CUR, NOW, true}, patchy = {CUR, NOW, false};
+    TEST_ASSERT_TRUE(goodForPace(nullptr, true));
+    TEST_ASSERT_TRUE(goodForPace(nullptr, false));
+    TEST_ASSERT_TRUE(goodForPace(&patchy, true));
+    TEST_ASSERT_TRUE(goodForPace(&complete, true));
+    TEST_ASSERT_FALSE(goodForPace(&patchy, false));
+    TEST_ASSERT_FALSE(goodForPace(&complete, false));
+}
+
+namespace {
+
+// A gauge that starts empty and gets an answer to every request, as main.cpp
+// does it: one request at a time, each taking ANSWER_MS.
+struct Gauge {
+    static constexpr uint32_t ANSWER_MS = 3000;
+    std::vector<WeekInfo> have;
+    DownloadPace pace;
+    uint64_t ms = 0;
+    uint32_t random = 1;
+    int requests = 0;
+    std::map<int32_t, int> asked;  // times, by week
+
+    int64_t now() const { return NOW + (int64_t)(ms / 1000); }
+
+    int completeWeeks() const {
+        int n = 0;
+        for (const WeekInfo& w : have) n += w.complete;
+        return n;
+    }
+
+    void run(int64_t seconds, bool completeAnswers) {
+        const uint64_t end = ms + (uint64_t)seconds * 1000;
+        for (; ms < end; ms += 1000) {
+            if (!pace.ready((uint32_t)ms)) continue;
+            const int32_t week = nextWeek(have, now(), WEEKS_AHEAD, pace.failures());
+            if (week == NO_WEEK) continue;
+            requests++;
+            asked[week]++;
+            ms += ANSWER_MS;
+            const WeekInfo* stored = findWeek(have, week);
+            random = random * 1664525u + 1013904223u;
+            pace.ended(goodForPace(stored, completeAnswers), (uint32_t)ms, random >> 8);
+            if (!shouldReplace(stored, completeAnswers)) continue;
+            drop(have, week);
+            have.push_back({week, now(), completeAnswers});
+            while (findWeek(have, weekOf(now()) - 1)) drop(have, weekOf(now()) - 1);
+        }
+    }
+};
+
+}  // namespace
+
+void test_gaps_in_every_answer_do_not_slow_the_first_fill() {
+    Gauge good, patchy;
+    good.run(600, true);
+    patchy.run(600, false);
+    TEST_ASSERT_EQUAL_size_t(WEEKS_AHEAD, good.have.size());
+    for (int32_t w = CUR; w < FAR_WEEK; w++) TEST_ASSERT_NOT_NULL(findWeek(patchy.have, w));
+}
+
+void test_an_incomplete_fill_is_repaired_within_hours() {
+    Gauge gauge;
+    gauge.run(6 * 3600, false);
+    TEST_ASSERT_EQUAL_INT(0, gauge.completeWeeks());
+    const int before = gauge.requests;
+    gauge.run(2 * 3600, true);
+    for (int32_t w = CUR; w < FAR_WEEK; w++) TEST_ASSERT_TRUE(at(gauge.have, w).complete);
+    // Each once: nothing is fetched again meanwhile.
+    TEST_ASSERT_LESS_OR_EQUAL_INT(WEEKS_AHEAD + 1, gauge.requests - before);
+}
+
+// Some places may never get an answer that counts as complete.
+void test_a_station_that_is_never_complete_is_not_asked_too_often() {
+    Gauge gauge;
+    gauge.run(86400, false);
+    gauge.requests = 0;
+    gauge.asked.clear();
+    const int days = 28;
+    gauge.run(days * 86400, false);
+    TEST_ASSERT_LESS_OR_EQUAL_INT(40 * days, gauge.requests);
+    for (int32_t w = weekOf(gauge.now()); w <= FAR_WEEK; w++) TEST_ASSERT_GREATER_OR_EQUAL_INT(2, gauge.asked[w]);
+    char line[80];
+    snprintf(line, sizeof line, "%.1f requests a day", (double)gauge.requests / days);
+    TEST_MESSAGE(line);
+}
+
 namespace {
 
 void assertHeld(int32_t first, int32_t last, int64_t now, bool flashWorks) {
@@ -315,7 +435,11 @@ int main() {
     RUN_TEST(test_incomplete_current_week_is_refetched_without_waiting);
     RUN_TEST(test_retrying_an_incomplete_week_does_not_put_off_refreshing);
     RUN_TEST(test_incomplete_week_is_the_only_fetch_while_the_others_are_fresh);
-    RUN_TEST(test_incomplete_weeks_further_out_wait_their_turn);
+    RUN_TEST(test_incomplete_weeks_further_out_are_refetched_without_waiting);
+    RUN_TEST(test_incomplete_weeks_are_refetched_nearest_first_and_failures_rotate);
+    RUN_TEST(test_missing_weeks_come_before_incomplete_ones);
+    RUN_TEST(test_the_farthest_incomplete_week_waits_for_the_refresh_turn);
+    RUN_TEST(test_without_flash_an_incomplete_next_week_is_still_refetched);
     RUN_TEST(test_failures_rotate_through_missing_weeks);
     RUN_TEST(test_a_week_that_always_fails_does_not_block_refreshing_the_others);
     RUN_TEST(test_missing_farthest_that_fails_gives_way_to_the_oldest);
@@ -329,6 +453,10 @@ int main() {
     RUN_TEST(test_thirty_days_of_fetches_refresh_every_week);
     RUN_TEST(test_a_patchy_answer_never_replaces_a_complete_week);
     RUN_TEST(test_anything_replaces_a_missing_or_incomplete_week);
+    RUN_TEST(test_only_gaps_in_a_stored_week_slow_the_downloads);
+    RUN_TEST(test_gaps_in_every_answer_do_not_slow_the_first_fill);
+    RUN_TEST(test_an_incomplete_fill_is_repaired_within_hours);
+    RUN_TEST(test_a_station_that_is_never_complete_is_not_asked_too_often);
     RUN_TEST(test_holds_the_weeks_from_13_hours_ago_to_49_hours_ahead);
     RUN_TEST(test_without_flash_the_next_week_is_always_held);
     RUN_TEST(test_an_unset_clock_holds_no_real_week);
