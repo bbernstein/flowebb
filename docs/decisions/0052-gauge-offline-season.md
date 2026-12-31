@@ -88,9 +88,11 @@ stored and shown; it only costs repeat downloads.
 - Wi-Fi: every 30 s for 10 minutes, then every 5 minutes.
 - Downloads: after 1 minute, doubling to 1 hour, each wait randomly between half
   and all of that. After a good one, the next may start in 5 s.
-- An incomplete answer for a week not stored yet counts as good if the week is
-  then kept, so gaps don't slow the first fill. One for a week already stored, or
-  that could not be kept, counts as a failure.
+- An incomplete answer for a week not stored yet counts as good, so gaps don't
+  slow the first fill. One for a week already stored counts as a failure.
+- Any answer, complete or not, counts as a failure if that download can't be read
+  back after it was saved. An older copy of the week doesn't help: the week would
+  be asked for again at once.
 - After a day with no answer from FlowEbb the Wi-Fi radio is turned off and on,
   at most once a day. An error from the API counts as an answer. A request that
   got no answer, or an answer that can't be read, does not.
@@ -146,9 +148,9 @@ firmware. No schema or backend change. The gauge now asks for different windows
 - Such weeks slow the repair of incomplete weeks farther out, because every good
   download starts again with the nearest: a few hours with 3 of them, about a
   week with 10.
-- If far weeks can't be written to flash but near ones can, and the current or
-  next week stays incomplete, the gauge asks for the same complete far week about
-  once a minute. This isn't handled yet.
+- Failing flash writes don't cause many downloads. In simulations, whether all
+  writes fail or only those of far weeks, the gauge makes 2 to 4 requests a day,
+  and up to about 43 if near weeks also stay incomplete.
 - After a power cut without a clock module, the gauge needs the internet to get
   the time before it can show the stored tides.
 - Gauges are still updated only by USB cable.

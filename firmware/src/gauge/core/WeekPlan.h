@@ -39,9 +39,10 @@ bool shouldReplace(const WeekInfo* stored, bool newComplete);
 // fill. One with gaps for a stored week doesn't, or it would be asked for again
 // at once. `stored` is what was there before, null if nothing.
 bool goodForPace(const WeekInfo* stored, bool newComplete);
-// Whether that still holds once the answer is saved. A week with gaps that could
-// not be kept is missing again, and would be asked for again at once.
-bool goodAfterSave(const std::vector<WeekInfo>& have, int32_t week, bool newComplete);
+// Whether that still holds once the answer is saved: only if this very download
+// can be read back. If not, the week is still missing or old, and would be asked
+// for again at once. `fetchedAt` is the download's.
+bool goodAfterSave(const std::vector<WeekInfo>& have, int32_t week, int64_t fetchedAt);
 
 // The time around now that is kept in memory for the screens.
 constexpr int64_t SHOW_BEFORE_S = 13 * 3600;

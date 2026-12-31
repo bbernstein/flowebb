@@ -272,11 +272,12 @@ void test_anything_replaces_a_missing_or_incomplete_week() {
     TEST_ASSERT_TRUE(shouldReplace(&patchy, false));
 }
 
-void test_a_week_with_gaps_that_was_not_kept_slows_the_downloads() {
-    const std::vector<WeekInfo> have = {{CUR, NOW, false}};
-    TEST_ASSERT_TRUE(goodAfterSave(have, CUR, false));
-    TEST_ASSERT_FALSE(goodAfterSave(have, CUR + 9, false));
-    TEST_ASSERT_TRUE(goodAfterSave(have, CUR + 9, true));
+// An older copy of the week can still be there when a write failed.
+void test_only_a_download_that_was_kept_is_good_after_saving() {
+    const std::vector<WeekInfo> have = {{CUR, NOW, false}, {CUR + 1, NOW - 86400, true}};
+    TEST_ASSERT_TRUE(goodAfterSave(have, CUR, NOW));
+    TEST_ASSERT_FALSE(goodAfterSave(have, CUR + 1, NOW));
+    TEST_ASSERT_FALSE(goodAfterSave(have, CUR + 9, NOW));
 }
 
 void test_incomplete_weeks_further_out_give_way_to_a_due_refresh() {
@@ -320,7 +321,8 @@ struct Gauge {
     std::vector<WeekInfo> have;
     DownloadPace pace;
     FlashState flash;
-    bool farWritesFail = false;  // nothing but the current and next week is kept
+    // Then nothing new is kept but the current and next week, in memory if need be.
+    bool farWritesFail = false, nearWritesFail = false;
     uint64_t ms = 0;
     uint32_t random = 1;
     int requests = 0;
@@ -348,7 +350,7 @@ struct Gauge {
 
     void save(const WeekInfo& week) {
         const bool near = week.week <= weekOf(now()) + 1;
-        flash.wrote(near || !farWritesFail);
+        flash.wrote(near ? !nearWritesFail : !farWritesFail);
         if (!near && farWritesFail) return;
         drop(have, week.week);
         have.push_back(week);
@@ -381,9 +383,10 @@ struct Gauge {
             const bool complete = completes(week);
             const WeekInfo* stored = findWeek(have, week);
             const bool good = goodForPace(stored, complete);
-            if (shouldReplace(stored, complete)) save({week, now(), complete});
+            const int64_t fetchedAt = now();
+            if (shouldReplace(stored, complete)) save({week, fetchedAt, complete});
             random = random * 1664525u + 1013904223u;
-            pace.ended(good && goodAfterSave(have, week, complete), (uint32_t)ms, random >> 8);
+            pace.ended(good && goodAfterSave(have, week, fetchedAt), (uint32_t)ms, random >> 8);
         }
     }
 
@@ -497,6 +500,61 @@ void test_incomplete_weeks_that_cannot_be_kept_are_not_asked_for_in_a_loop() {
     TEST_ASSERT_LESS_OR_EQUAL_INT(50 * days, gauge.requests);
 }
 
+// The same with complete far answers. The near weeks that keep the loop going are
+// the ones that stay incomplete.
+void test_complete_weeks_that_cannot_be_kept_are_not_asked_for_in_a_loop() {
+    Gauge gauge;
+    gauge.farWritesFail = true;
+    const int days = 7;
+    gauge.runWith(days * 86400, [](int32_t week) { return week > CUR + 1; });
+    report("far writes fail, far complete", gauge, days);
+    TEST_ASSERT_LESS_OR_EQUAL_INT(50 * days, gauge.requests);
+}
+
+// Old copies of the far weeks are still there, so none is missing.
+void test_far_writes_that_start_failing_later_do_not_cause_a_loop() {
+    Gauge gauge;
+    const auto completes = [](int32_t week) { return week < CUR + 3 || week > CUR + 8; };
+    gauge.runWith(30 * 86400, completes);
+    TEST_ASSERT_NOT_NULL(findWeek(gauge.have, CUR + 40));
+    gauge.measureFromHere();
+    gauge.farWritesFail = true;
+    const int days = 14;
+    gauge.runWith(days * 86400, completes);
+    report("far writes fail after 30 days", gauge, days);
+    TEST_ASSERT_LESS_OR_EQUAL_INT(50 * days, gauge.requests);
+}
+
+void test_failing_writes_do_not_cause_many_requests() {
+    const int days = 14;
+    for (bool filled : {false, true}) {
+        for (int32_t firstComplete : {CUR, CUR + 9}) {
+            Gauge gauge;
+            const auto completes = [firstComplete](int32_t week) { return week >= firstComplete; };
+            if (filled) gauge.runWith(30 * 86400, completes);
+            gauge.measureFromHere();
+            gauge.farWritesFail = gauge.nearWritesFail = true;
+            gauge.runWith(days * 86400, completes);
+            report(filled ? "all writes fail after 30 days" : "all writes fail from the start", gauge, days);
+            TEST_ASSERT_LESS_OR_EQUAL_INT((firstComplete == CUR ? 4 : 50) * days, gauge.requests);
+        }
+    }
+}
+
+void test_with_working_flash_the_fill_and_the_refresh_keep_their_pace() {
+    Gauge gauge;
+    gauge.run(8 * 60, true);
+    TEST_ASSERT_EQUAL_size_t(WEEKS_AHEAD, gauge.have.size());
+    TEST_ASSERT_EQUAL_INT(WEEKS_AHEAD, gauge.requests);
+    gauge.measureFromHere();
+    const int days = 60;
+    gauge.run(days * 86400, true);
+    report("all good", gauge, days);
+    // One every 12 hours, and one for each week that starts.
+    TEST_ASSERT_INT_WITHIN(12, 2 * days, gauge.requests);
+    TEST_ASSERT_LESS_OR_EQUAL_INT64(35 * 86400, gauge.oldestCopy);
+}
+
 namespace {
 
 void assertHeld(int32_t first, int32_t last, int64_t now, bool flashWorks) {
@@ -603,7 +661,11 @@ int main() {
     RUN_TEST(test_every_fifth_week_never_complete_does_not_stop_the_refresh);
     RUN_TEST(test_a_station_that_is_never_complete_still_asks_for_every_week);
     RUN_TEST(test_incomplete_weeks_that_cannot_be_kept_are_not_asked_for_in_a_loop);
-    RUN_TEST(test_a_week_with_gaps_that_was_not_kept_slows_the_downloads);
+    RUN_TEST(test_complete_weeks_that_cannot_be_kept_are_not_asked_for_in_a_loop);
+    RUN_TEST(test_far_writes_that_start_failing_later_do_not_cause_a_loop);
+    RUN_TEST(test_failing_writes_do_not_cause_many_requests);
+    RUN_TEST(test_with_working_flash_the_fill_and_the_refresh_keep_their_pace);
+    RUN_TEST(test_only_a_download_that_was_kept_is_good_after_saving);
     RUN_TEST(test_incomplete_weeks_further_out_give_way_to_a_due_refresh);
     RUN_TEST(test_a_refresh_is_due_12_hours_after_the_newest_complete_week);
     RUN_TEST(test_holds_the_weeks_from_13_hours_ago_to_49_hours_ahead);

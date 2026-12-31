@@ -148,7 +148,8 @@ static void finishDownload(int64_t now) {
         TideStore::save(answer.data, now);
         takeTides(now);
     }
-    downloadPace.ended(good && goodAfterSave(TideStore::weeks(), answer.week, complete), millis(), esp_random());
+    const bool kept = goodAfterSave(TideStore::weeks(), answer.week, answer.data.fetchedAt);
+    downloadPace.ended(good && kept, millis(), esp_random());
     tideTried = true;
     redrawNow = true;
 }

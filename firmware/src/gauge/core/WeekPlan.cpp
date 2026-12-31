@@ -93,8 +93,9 @@ bool shouldReplace(const WeekInfo* stored, bool newComplete) {
 
 bool goodForPace(const WeekInfo* stored, bool newComplete) { return !stored || newComplete; }
 
-bool goodAfterSave(const std::vector<WeekInfo>& have, int32_t week, bool newComplete) {
-    return newComplete || findWeek(have, week);
+bool goodAfterSave(const std::vector<WeekInfo>& have, int32_t week, int64_t fetchedAt) {
+    const WeekInfo* kept = findWeek(have, week);
+    return kept && kept->fetchedAt == fetchedAt;
 }
 
 bool showAgainDue(int64_t takenAt, int64_t now) {
