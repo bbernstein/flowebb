@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import dynamic from "next/dynamic";
 import Image from "next/image";
 import { TideInfo } from "@/components/TideInfo";
@@ -9,7 +9,9 @@ import { styled } from "@mui/material/styles";
 import { locationStorage, stationStorage } from "@/utils/storage";
 import { TideProvider } from "@/context/TideContext";
 import LocationButton from "@/components/LocationButton";
+import GaugePanel from "@/components/GaugePanel";
 import { useStationContext } from "@/context/StationContext";
+import { useGaugeLinks } from "@/hooks/useGaugeLinks";
 import { DEFAULT_LOCATION, GEOLOCATION_FALLBACK_MS } from "@/utils/initialLocation";
 import { Station } from "@/types";
 
@@ -74,6 +76,17 @@ export default function Home() {
     const [loading, setLoading] = useState(true);
     const [locationLoading, setLocationLoading] = useState(false);
     const { stations, fetchStations } = useStationContext();
+    // Here, and not in GaugePanel, because this component is always mounted.
+    const gaugeLinks = useGaugeLinks();
+    // Set only when the visitor picks a station, never by the first load, so
+    // that a gauge can't be sent a station nobody chose.
+    const [pickedStation, setPickedStation] = useState<Station | null>(null);
+    const clearPick = useCallback(() => setPickedStation(null), []);
+    const gaugeSecret = gaugeLinks.selected?.secret;
+    const currentGauge = useRef(gaugeSecret);
+    useEffect(() => {
+        currentGauge.current = gaugeSecret;
+    }, [gaugeSecret]);
 
     // Set once the visitor picks a location themselves, so a late geolocation
     // answer does not move the map away from their choice.
@@ -172,7 +185,9 @@ export default function Home() {
     }, [fetchStations]);
 
     // Shows the nearest station for a location the visitor picked (decision 0029).
-    const showNearest = (newStations: Station[]) => {
+    // `forGauge` is the gauge that was selected when they picked it.
+    const showNearest = (newStations: Station[], forGauge: string | undefined) => {
+        if (forGauge === currentGauge.current) setPickedStation(newStations[0] ?? null);
         if (newStations.length > 0) {
             setSelectedStationId(newStations[0].id);
             setDisplayStationId(newStations[0].id);
@@ -185,6 +200,7 @@ export default function Home() {
 
     const handleMapClick = async (lat: number, lon: number) => {
         userPickedLocation.current = true;
+        const forGauge = currentGauge.current;
         try {
             // Fetch first, then update all state together.
             const newLocation = { lat, lon };
@@ -192,7 +208,7 @@ export default function Home() {
             setLocation(newLocation);
             locationStorage.set(newLocation);
             setError("");
-            showNearest(newStations);
+            showNearest(newStations, forGauge);
         } catch (error) {
             console.error("Error handling map click:", error);
             setError("Failed to load stations");
@@ -209,6 +225,7 @@ export default function Home() {
         navigator.geolocation.getCurrentPosition(
             (position) => {
                 userPickedLocation.current = true;
+                const forGauge = currentGauge.current;
                 const newLocation = {
                     lat: position.coords.latitude,
                     lon: position.coords.longitude,
@@ -218,7 +235,7 @@ export default function Home() {
                         setLocation(newLocation);
                         locationStorage.set(newLocation);
                         setError("");
-                        showNearest(newStations);
+                        showNearest(newStations, forGauge);
                     })
                     .catch((error) => {
                         console.error("Error fetching stations:", error);
@@ -250,7 +267,10 @@ export default function Home() {
         const selectedStation = stations.find(
             (station) => station.id === stationId
         );
-        if (selectedStation) saveStation(selectedStation);
+        if (selectedStation) {
+            saveStation(selectedStation);
+            setPickedStation(selectedStation);
+        }
     };
 
     const displayStation = stations.find(
@@ -270,6 +290,9 @@ export default function Home() {
                     />
                 </LogoContainer>
 
+                { gaugeLinks.notice && (
+                    <Alert severity={ gaugeLinks.notice.severity }>{ gaugeLinks.notice.text }</Alert>
+                ) }
                 { error && <Alert severity="error">{ error }</Alert> }
 
                 {/* Add loading check here */ }
@@ -328,6 +351,12 @@ export default function Home() {
                                         />
                                     </MapContainer>
                                 ) }
+
+                                <GaugePanel
+                                    links={ gaugeLinks }
+                                    picked={ pickedStation }
+                                    onClearPick={ clearPick }
+                                />
                             </Stack>
                         </Stack>
                     </PageContent>
