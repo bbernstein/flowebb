@@ -24,8 +24,10 @@ bool knownScreen(const char* id, const ScreenInfo* known, int knownCount) {
 
 // The answer as the settings object that parseSettings reads, without the
 // screens this gauge doesn't have. Anything else wrong is left for it to refuse.
-std::string asSettings(JsonObjectConst sent, const ScreenInfo* known, int knownCount, const GaugeSettings& current) {
-    JsonDocument doc;
+// "" if memory ran out: what was left out could pass for the owner's choice.
+std::string asSettings(JsonObjectConst sent, const ScreenInfo* known, int knownCount, const GaugeSettings& current,
+                       ArduinoJson::Allocator* alloc) {
+    JsonDocument doc(alloc);
     doc["station"] = sent["station"];
     doc["intervalSeconds"] = sent["intervalSeconds"];
     JsonVariantConst screens = sent["screens"];
@@ -38,6 +40,7 @@ std::string asSettings(JsonObjectConst sent, const ScreenInfo* known, int knownC
             for (size_t i = 0; i < current.screens.size(); i++) kept.add(current.screens[i]);
         }
     }
+    if (doc.overflowed()) return "";
     std::string out;
     serializeJson(doc, out);
     return out;
@@ -59,11 +62,12 @@ std::string deviceSettingsRequestBody(const std::string& key) {
 }
 
 CheckAnswer parseDeviceSettings(const char* json, size_t len, const ScreenInfo* known, int knownCount,
-                                const GaugeSettings& current) {
+                                const GaugeSettings& current, ArduinoJson::Allocator* alloc) {
     CheckAnswer answer;
     // The length limit also limits the memory the parsed answer takes.
     if (!json || len > DEVICE_ANSWER_MAX) return answer;
-    JsonDocument doc;
+    if (!alloc) alloc = ArduinoJson::detail::DefaultAllocator::instance();
+    JsonDocument doc(alloc);
     if (deserializeJson(doc, json, len)) return answer;
 
     JsonObjectConst root = doc.as<JsonObjectConst>();
@@ -82,9 +86,9 @@ CheckAnswer parseDeviceSettings(const char* json, size_t len, const ScreenInfo* 
     const char* text = version.as<const char*>();
     const size_t length = strlen(text);
     if (length == 0 || length > MAX_VERSION) return answer;
+    const std::string settings = asSettings(sent, known, knownCount, current, alloc);
+    if (settings.empty()) return answer;
     answer.version = text;
-
-    const std::string settings = asSettings(sent, known, knownCount, current);
     const std::string problem = parseSettings(settings.data(), settings.size(), known, knownCount, answer.settings);
     answer.kind = problem.empty() ? CheckKind::Settings : CheckKind::Unusable;
     return answer;

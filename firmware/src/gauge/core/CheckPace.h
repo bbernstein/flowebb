@@ -18,7 +18,7 @@ class CheckPace {
     bool checked = false;  // a check has ended since power-up
     bool wasChoosing = false;
     bool quick = false;  // checking every 5 s
-    bool answeredYet = false;
+    bool randomWait = true;  // the next hourly wait is a random part of an hour
 
 public:
     // True from when a check may start until one has ended. `nowMs` here and

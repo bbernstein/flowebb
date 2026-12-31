@@ -2,6 +2,8 @@
 // The gauge's check for settings sent from the website: the request, and what
 // the answer means. The key can read the gauge's settings, so never log it or
 // the request body. No Arduino includes, so it runs in the native tests.
+#include <ArduinoJson.h>
+
 #include <cstddef>
 #include <string>
 
@@ -26,6 +28,7 @@ struct CheckAnswer {
 };
 
 // `current` supplies the screens if the answer names none this gauge knows.
-// The input comes from the network, so every field is checked.
+// The input comes from the network, so every field is checked. `alloc` lets the
+// tests run out of memory; null uses the default heap.
 CheckAnswer parseDeviceSettings(const char* json, size_t len, const ScreenInfo* known, int knownCount,
-                                const GaugeSettings& current);
+                                const GaugeSettings& current, ArduinoJson::Allocator* alloc = nullptr);

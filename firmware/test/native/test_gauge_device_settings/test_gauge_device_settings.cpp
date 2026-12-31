@@ -4,6 +4,7 @@
 #include <ArduinoJson.h>
 #include <unity.h>
 
+#include <cstdlib>
 #include <initializer_list>
 #include <string>
 
@@ -54,6 +55,26 @@ void assertUnusable(const std::string& json) {
     assertKind(CheckKind::Unusable, json);
     TEST_ASSERT_EQUAL_STRING(VERSION, parse(json).version.c_str());
 }
+
+// Refuses allocation number `failAt`, counting from 0, and all later ones if
+// `forGood`. Never refuses a resize: ArduinoJson 7.4.3 crashes if it can't shrink
+// a string it has read.
+class FailingAllocator : public ArduinoJson::Allocator {
+    const int failAt;
+    const bool forGood;
+
+    bool refuse() {
+        const int n = count++;
+        return n == failAt || (forGood && n > failAt);
+    }
+
+public:
+    int count = 0;
+    FailingAllocator(int failAt, bool forGood) : failAt(failAt), forGood(forGood) {}
+    void* allocate(size_t size) override { return refuse() ? nullptr : malloc(size); }
+    void deallocate(void* p) override { free(p); }
+    void* reallocate(void* p, size_t size) override { return realloc(p, size); }
+};
 
 }  // namespace
 
@@ -221,6 +242,32 @@ void test_deep_nesting_is_failed() {
     assertKind(CheckKind::Failed, make(deep));
 }
 
+// Whatever allocation fails, the answer is the right settings or a failure.
+void test_running_out_of_memory_is_failed() {
+    // The last has no screen the gauge knows, so the current ones are added.
+    const std::string answers[] = {make(), make("[\"sun\"]")};
+    for (const std::string& json : answers) {
+        const CheckAnswer good = parse(json);
+        for (bool forGood : {false, true}) {
+            int failures = 0;
+            for (int failAt = 0;; failAt++) {
+                FailingAllocator memory(failAt, forGood);
+                const CheckAnswer a = parseDeviceSettings(json.data(), json.size(), KNOWN, N, current(), &memory);
+                if (a.kind == CheckKind::Settings) {
+                    TEST_ASSERT_EQUAL_STRING(VERSION, a.version.c_str());
+                    TEST_ASSERT_EQUAL_STRING(settingsJson(good.settings).c_str(), settingsJson(a.settings).c_str());
+                } else {
+                    TEST_ASSERT_EQUAL_INT((int)CheckKind::Failed, (int)a.kind);
+                    TEST_ASSERT_EQUAL_STRING("", a.version.c_str());
+                    failures++;
+                }
+                if (memory.count <= failAt) break;  // nothing was refused
+            }
+            TEST_ASSERT_GREATER_THAN_INT(1, failures);
+        }
+    }
+}
+
 int main() {
     UNITY_BEGIN();
     RUN_TEST(test_request_sends_the_key_only_as_a_variable);
@@ -238,5 +285,6 @@ int main() {
     RUN_TEST(test_settings_the_gauge_cannot_accept_are_unusable);
     RUN_TEST(test_an_over_long_answer_is_not_read);
     RUN_TEST(test_deep_nesting_is_failed);
+    RUN_TEST(test_running_out_of_memory_is_failed);
     return UNITY_END();
 }

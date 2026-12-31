@@ -17,13 +17,14 @@ bool CheckPace::due(uint32_t nowMs, bool choosing) {
 void CheckPace::ended(bool answered, uint32_t nowMs, uint32_t random) {
     sinceEnd.restart(nowMs);
     checked = true;
+    // Gauges powered up together would otherwise leave the 5 s checks together.
+    // Kept through failures, because the 5 s checks can be over when one works.
+    if (quick) randomWait = true;
     if (!answered) {
         if (failures < UINT8_MAX) failures++;
         return;
     }
     failures = 0;
-    // Also after the 5 s checks: gauges powered up together would otherwise
-    // leave them together.
-    waitMs = quick || !answeredYet ? random % (CHECK_EVERY_MS + 1) : CHECK_EVERY_MS;
-    answeredYet = true;
+    waitMs = randomWait ? random % (CHECK_EVERY_MS + 1) : CHECK_EVERY_MS;
+    randomWait = false;
 }

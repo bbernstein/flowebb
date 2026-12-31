@@ -121,8 +121,8 @@ static void useSecret(const std::string& secret) {
     redrawNow = true;
 }
 
-// Cuts off everyone who has the old link. Changes nothing if flash can't be
-// written: a link that is gone after a restart would strand whoever scanned it.
+// Cuts off everyone who has the old link. Keeps using the old one if saving
+// fails: a link that is gone after a restart would strand whoever scanned it.
 // Only while Wi-Fi is on, because the chip's random numbers need the radio.
 static bool makeNewLink() {
     uint8_t bytes[SECRET_BYTES];
@@ -496,8 +496,8 @@ void loop() {
     }
     if (shot) {
         // Drawn again because a screenshot must never carry the real PIN
-        // or private link.
-        draw(frame, ctx, "00000000", DUMMY_SECRET);
+        // or private link. Without a link it shows the page's address, as the LCD does.
+        draw(frame, ctx, "00000000", linkSecret.empty() ? "" : DUMMY_SECRET);
         dumpCanvas();
     }
     delay(20);

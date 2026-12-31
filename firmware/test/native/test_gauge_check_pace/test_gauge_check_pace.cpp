@@ -103,6 +103,27 @@ void test_the_hourly_checks_after_choosing_are_spread_out_too() {
     }
 }
 
+// The last 5 s check fails, and the 10 minutes are over before the next answer.
+void test_a_failure_at_the_end_of_choosing_keeps_the_random_wait() {
+    CheckPace pace;
+    TEST_ASSERT_TRUE(pace.due(0, true));
+    uint32_t at = chooseUntil(pace, 1000, CHOOSING_FOR_MS - 5000, HOUR);
+    assertDueAfter(pace, at, 5000, true);
+    TEST_ASSERT_TRUE(at + 5000 < CHOOSING_FOR_MS);
+    at = CHOOSING_FOR_MS + 1000;
+    pace.ended(false, at, 0);
+    assertDueAfter(pace, at, MINUTE, true);
+    at += MINUTE;
+    pace.ended(false, at, 0);  // a second failure doesn't lose it either
+    assertDueAfter(pace, at, 2 * MINUTE, true);
+    at += 2 * MINUTE;
+    pace.ended(true, at, 20 * MINUTE);
+    assertDueAfter(pace, at, 20 * MINUTE, true);
+    at += 20 * MINUTE;
+    pace.ended(true, at, 1);
+    assertDueAfter(pace, at, HOUR, true);
+}
+
 void test_choosing_again_starts_10_more_minutes() {
     CheckPace pace;
     TEST_ASSERT_TRUE(pace.due(0, false));
@@ -204,6 +225,7 @@ int main() {
     RUN_TEST(test_stays_due_until_a_check_ends);
     RUN_TEST(test_every_5_s_while_choosing_for_10_minutes_then_hourly);
     RUN_TEST(test_the_hourly_checks_after_choosing_are_spread_out_too);
+    RUN_TEST(test_a_failure_at_the_end_of_choosing_keeps_the_random_wait);
     RUN_TEST(test_choosing_again_starts_10_more_minutes);
     RUN_TEST(test_failures_wait_longer_and_one_answer_ends_that);
     RUN_TEST(test_an_answer_after_failures_brings_back_5_s_while_choosing);
