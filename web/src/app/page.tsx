@@ -10,6 +10,7 @@ import { locationStorage, stationStorage } from "@/utils/storage";
 import { TideProvider } from "@/context/TideContext";
 import LocationButton from "@/components/LocationButton";
 import GaugePanel from "@/components/GaugePanel";
+import PlaceSearch from "@/components/PlaceSearch";
 import { useStationContext } from "@/context/StationContext";
 import { useGaugeLinks } from "@/hooks/useGaugeLinks";
 import { DEFAULT_LOCATION, GEOLOCATION_FALLBACK_MS } from "@/utils/initialLocation";
@@ -95,6 +96,7 @@ export default function Home() {
     const userPickedLocation = useRef(false);
     // Raised by every pick, so that an answer for an older one can be ignored.
     const latestPick = useRef(0);
+    const endLatestPick = useRef(() => {});
 
     useEffect(() => {
         let cancelled = false;
@@ -194,9 +196,15 @@ export default function Home() {
     const startPick = () => {
         const pick = ++latestPick.current;
         const forGauge = currentGauge.current;
+        endLatestPick.current();
+        const replaced = new Promise<null>((resolve) => {
+            endLatestPick.current = () => resolve(null);
+        });
         setLocationLoading(false);
         return {
             isLatest: () => pick === latestPick.current,
+            /** Resolves once a newer pick takes over. */
+            replaced,
             // A pick made without a gauge counts for the first one linked.
             isForCurrentGauge: () => forGauge === undefined || forGauge === currentGauge.current,
         };
@@ -209,8 +217,9 @@ export default function Home() {
         userPickedLocation.current = true;
         try {
             // Fetch first, then update all state together.
-            const newStations = await fetchStations(lat, lon);
-            if (!pick.isLatest()) return null;
+            // Apollo may never answer a lookup once a newer one has started.
+            const newStations = await Promise.race([fetchStations(lat, lon), pick.replaced]);
+            if (!newStations || !pick.isLatest()) return null;
             const nearest = newStations[0] ?? null;
             setLocation({ lat, lon });
             locationStorage.set({ lat, lon });
@@ -341,6 +350,8 @@ export default function Home() {
                                         loading={ locationLoading }
                                     />
                                 </Stack>
+
+                                <PlaceSearch onChoose={ ({ lat, lon }) => pickNearest(lat, lon) }/>
 
                                 { !loading && location && (
                                     <MapContainer>

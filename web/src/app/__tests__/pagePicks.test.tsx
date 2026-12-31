@@ -6,6 +6,7 @@ import { act, fireEvent, render, screen } from "@testing-library/react";
 import Home from "../page";
 import { StationProvider } from "@/context/StationContext";
 import { locationStorage, stationStorage } from "@/utils/storage";
+import { searchPlaces } from "@/utils/placeSearch";
 import { GEOLOCATION_FALLBACK_MS } from "@/utils/initialLocation";
 
 // Picks that overlap. The real StationProvider and Apollo client are used,
@@ -46,6 +47,8 @@ jest.mock("@/utils/storage", () => ({
     locationStorage: { get: jest.fn(), set: jest.fn() },
     stationStorage: { get: jest.fn(), set: jest.fn() },
 }));
+
+jest.mock("@/utils/placeSearch", () => ({ searchPlaces: jest.fn() }));
 
 const KITCHEN = { secret: "AAECAwQFBgcICQoLDA0ODw", label: "Kitchen" };
 
@@ -236,5 +239,90 @@ describe("Home, when picks overlap", () => {
         expect(screen.getByText("Pick a station on the map")).toBeInTheDocument();
         await answer(10, TEN);
         expect(screen.getByText("Station to send: Ten, MA")).toBeInTheDocument();
+    });
+
+    describe("with place search", () => {
+        const NEAREST = "Nearest station: Ten (1.2 mi away)";
+        const search = async () => {
+            fireEvent.change(screen.getByLabelText("Search a town or place"), { target: { value: "ten" } });
+            await press("Search");
+        };
+
+        beforeEach(() => {
+            (searchPlaces as jest.Mock).mockReset().mockResolvedValue([{ label: "Tenville", lat: 10, lon: -70 }]);
+        });
+
+        it("does what a map tap does with the place chosen, and nothing before that", async () => {
+            await openPage();
+            await search();
+            expectShown(1, "1");
+            expect(screen.getByText("Pick a station on the map")).toBeInTheDocument();
+            await press("Tenville");
+            await answer(10, TEN);
+            expectShown(10, "10");
+            expect(screen.getByText(NEAREST)).toBeInTheDocument();
+            expect(screen.getByText("Station to send: Ten, MA")).toBeInTheDocument();
+            expect(locationStorage.set).toHaveBeenCalledWith({ lat: 10, lon: -70 });
+        });
+
+        it("gives way to a newer pick", async () => {
+            await openPage();
+            await search();
+            await press("Tenville");
+            await press("pin Second");
+            await answer(10, TEN);
+            expectShown(1, "2");
+            expect(screen.queryByText(NEAREST)).not.toBeInTheDocument();
+            expect(screen.queryByRole("progressbar")).not.toBeInTheDocument();
+        });
+
+        it("stops its spinner when a map tap takes over, even if its own lookup never answers", async () => {
+            await openPage();
+            await search();
+            await press("Tenville");
+            expect(screen.getByRole("progressbar", { name: "Searching" })).toBeInTheDocument();
+            await press("tap 20");
+            await answer(20, TWENTY);
+            expectShown(20, "20");
+            expect(screen.queryByRole("progressbar")).not.toBeInTheDocument();
+            expect(screen.queryByText(/^Nearest station/)).not.toBeInTheDocument();
+        });
+
+        it("replaces an older pick", async () => {
+            await openPage();
+            await press("tap 20");
+            await search();
+            await press("Tenville");
+            await answer(10, TEN);
+            await answer(20, TWENTY);
+            expectShown(10, "10");
+        });
+
+        it("is not a pick for a gauge selected afterwards", async () => {
+            localStorage.setItem("gauges", JSON.stringify([
+                KITCHEN, { secret: "EBESExQVFhcYGRobHB0eHw", label: "Office" },
+            ]));
+            await openPage();
+            await search();
+            await press("Tenville");
+            fireEvent.change(screen.getByLabelText("Tide gauge"), { target: { value: "1" } });
+            await settle();
+            await answer(10, TEN);
+            expectShown(10, "10");
+            expect(screen.getByText("Pick a station on the map")).toBeInTheDocument();
+        });
+
+        it("leaves the map working when the search fails or never answers", async () => {
+            await openPage();
+            (searchPlaces as jest.Mock).mockRejectedValueOnce(new Error("down"));
+            await search();
+            expect(screen.getByText("Place search isn't available right now. You can still use the map."))
+                .toBeInTheDocument();
+            (searchPlaces as jest.Mock).mockReturnValueOnce(new Promise(() => {}));
+            await search();
+            await press("tap 20");
+            await answer(20, TWENTY);
+            expectShown(20, "20");
+        });
     });
 });
