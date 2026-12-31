@@ -142,7 +142,7 @@ firmware. No schema or backend change. The gauge now asks for different windows
   station where every week is like that costs about 33 requests a day, and each
   week is asked for at least every 11 days or so. One with only some such weeks
   costs up to about 44 a day, and its other weeks are still replaced about once a
-  month.
+  month, or every 40 days or so if many near weeks are like that.
 - Such weeks slow the repair of incomplete weeks farther out, because every good
   download starts again with the nearest: a few hours with 3 of them, about a
   week with 10.
