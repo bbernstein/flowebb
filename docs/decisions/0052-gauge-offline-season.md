@@ -150,7 +150,11 @@ firmware. No schema or backend change. The gauge now asks for different windows
   week with 10.
 - Failing flash writes don't cause many downloads. In simulations, whether all
   writes fail or only those of far weeks, the gauge makes 2 to 4 requests a day,
-  and up to about 43 if near weeks also stay incomplete.
+  and up to about 44 if near weeks also stay incomplete.
+- A week downloaded while the clock was ahead counts as due at once. If its
+  requests then keep failing while others work, the gauge downloads about once
+  every 30 s until the clock passes that time or the week is over. This isn't
+  handled yet.
 - After a power cut without a clock module, the gauge needs the internet to get
   the time before it can show the stored tides.
 - Gauges are still updated only by USB cable.
