@@ -65,6 +65,10 @@ test('device-settings table', () => {
   assert.match(table, /^\s*name\s*=\s*"device-settings"\s*$/m);
   assert.match(table, /^\s*billing_mode\s*=\s*"PAY_PER_REQUEST"\s*$/m);
   assert.match(table, /^\s*hash_key\s*=\s*"deviceKey"\s*$/m);
+  const attribute = block(table, 'attribute');
+  assert.ok(attribute, 'the table has an attribute block');
+  assert.match(attribute, /^\s*name\s*=\s*"deviceKey"\s*$/m);
+  assert.match(attribute, /^\s*type\s*=\s*"S"\s*$/m);
   const ttl = block(table, 'ttl');
   assert.ok(ttl, 'the table has a ttl block');
   assert.match(ttl, /^\s*attribute_name\s*=\s*"ttl"\s*$/m);
@@ -85,6 +89,9 @@ test('Lambda knows its name', () => {
   const computeModule = block(prod, 'module "compute"');
   assert.ok(computeModule, 'prod has the compute module');
   assert.match(computeModule, /^\s*device_settings_table_name\s*=\s*module\.storage\.device_settings_table_name\s*$/m);
+  const output = block(storageOutputs, 'output "device_settings_table_name"');
+  assert.ok(output, 'storage outputs the table name');
+  assert.match(output, /^\s*value\s*=\s*aws_dynamodb_table\.device_settings\.name\s*$/m);
 });
 
 test('API is throttled', () => {

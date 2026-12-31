@@ -330,7 +330,9 @@ resource "aws_apigatewayv2_stage" "main" {
   name        = "$default"
   auto_deploy = true
 
-  # Limits for the whole API, in requests per second
+  # API Gateway applies these limits (rate in requests per second) to each route,
+  # as targets rather than hard caps. Deleting this block does not remove them
+  # (the provider ignores its absence); to lift them, set higher numbers, never 0.
   default_route_settings {
     throttling_rate_limit  = 100
     throttling_burst_limit = 200

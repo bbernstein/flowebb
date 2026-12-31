@@ -116,8 +116,8 @@ resource "aws_dynamodb_table" "tide_predictions_cache" {
   }
 }
 
-# Settings chosen for a tide gauge on the website. The gauge reads them every
-# hour, which does not remove them; an item expires 365 days after its last save
+# Settings chosen for a tide gauge on the website. The backend sets `ttl` to 365
+# days after the last save; gauges reading them doesn't extend it.
 resource "aws_dynamodb_table" "device_settings" {
   name         = "device-settings"
   billing_mode = "PAY_PER_REQUEST"
