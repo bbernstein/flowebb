@@ -134,8 +134,11 @@ opening a PR.
 
 A second build in this project, for the Waveshare ESP32-S3-LCD-1.28 (non-touch,
 round 240x240 LCD). It shows a tide chart and the moon, and you choose its
-station on a settings page served by the device. Its code is in `src/gauge/`.
-See [ADR 0049](../docs/decisions/0049-gauge-round-display-firmware.md).
+station on a settings page served by the device. It stores about 13 months of
+tides, so it keeps working for a season if Wi-Fi or internet fails. Its code is
+in `src/gauge/`. See ADR
+[0049](../docs/decisions/0049-gauge-round-display-firmware.md) and
+[0052](../docs/decisions/0052-gauge-offline-season.md).
 
 **Partly tested on the board (2026-12-16).** Both screens, saving settings and
 keeping them across a restart, and the settings server work. Still untested:
@@ -144,6 +147,10 @@ internet, and a long run. ADR 0049 has the details. One question is open:
 whether a quick unplug counts as a power-up. Only a power-on reset counts
 towards the three quick restarts below, and the board may report a brownout
 instead.
+
+**Not yet tried on a board:** everything added for running offline (stored
+tides, background downloads, retries, the clock module, and keeping the old
+Wi-Fi after quick restarts). ADR 0052 lists the checks still to do.
 
 ### Build and flash
 
@@ -180,30 +187,99 @@ between them (10 s, 30 s, 1 min or 5 min). Saving takes effect at once and is
 kept across restarts. There is no default station: until one is saved the
 screen keeps asking for one.
 
+Choosing a different station deletes the stored tides and downloads the new
+station's, so it needs the internet. While a tide download is running, the
+station list can take longer to load, or fail; try again.
+
 After each power-up, once it has joined Wi-Fi, the screen shows the settings QR
 code for 20 seconds, unless a station was saved since power-up. So the page can
 always be reached again. The page doesn't answer in the first 10 seconds after
 power-up; it loads once they are over.
 
+### Stored tides and working offline
+
+The gauge keeps this week and the next 57 in its flash. It downloads them one
+week at a time in the background, nearest first, while the screen and the page
+keep working. The 58th week follows 12 hours after the rest. After that it
+downloads one week every 12 hours, so all of them are replaced about once a
+month. A week that came with gaps is stored anyway and asked for again between
+those turns, except the farthest, which waits for its turn. A power cut
+continues from the last whole week.
+
+A passing flash error doesn't need a restart. After a failed write the gauge
+keeps this week and the next in memory, and tries flash again with every
+download. While online, the next one comes within about 12 hours. A file it
+can't read is kept and tried again every hour while its week is around now. The
+serial monitor says when writing starts to fail and when it works again.
+
+Without internet it shows the stored tides, and catches up by itself when the
+connection returns. It only needs to know the time:
+
+| Situation | Screen |
+|---|---|
+| Wi-Fi or internet lost while running | Stored tides and moon, as before |
+| Power-up without Wi-Fi, time known (clock module) | Stored tides and moon at once |
+| Power-up without Wi-Fi, time unknown | "Joining Wi-Fi", then "Can't join Wi-Fi" after 30 s |
+| Power-up with Wi-Fi but no internet, time unknown | The settings QR code, "Getting the time", then "Can't get the time / Needs the internet" 2 minutes after joining |
+
+A board without a clock module forgets the time when the power is cut, so it
+needs the internet once after that. If no chosen screen has anything to show
+(say only the tide chart is on and none is stored for now), a gauge that has not
+joined Wi-Fi since power-up shows the Wi-Fi screens.
+
+The tide screen's time turns amber if the gauge has downloaded no tides for 30
+days. Download times in the future, from when the clock was wrong, don't count.
+
+It never stops retrying:
+
+- Wi-Fi: every 30 s for the first 10 minutes, then every 5 minutes.
+- A failed download: again within a minute, then with waits that double to at
+  most 1 hour, varied at random so that many gauges don't return at once.
+- No answer from FlowEbb for a day: it turns the Wi-Fi radio off and on, at most
+  once a day.
+
+### Clock module (optional)
+
+A DS3231 battery-backed clock module with a coin cell lets the gauge know the
+time after a power cut with no internet. **Not yet tried on a board; check the
+schematic first.**
+
+| Module | Board |
+|---|---|
+| VCC | 3V3 |
+| GND | GND |
+| SDA | GPIO6 |
+| SCL | GPIO7 |
+
+The board's motion sensor shares those two pins. There is nothing to set: the
+gauge looks for the module at every start, up to five times in 0.2 s, and
+corrects it each time the internet gives the time. It ignores the module's time
+if the module says it lost power. The serial monitor says `Clock module: found`,
+`found, time not set` or `not found`.
+
 ### Resetting Wi-Fi
 
-This keeps the station and screen choices. Any of these opens pairing again:
+All of these keep the station and screen choices, and open pairing again:
 
-- The "Set up Wi-Fi again" button on the settings page.
-- Unplug the device within 10 seconds of power-up, three times in a row. Use this
-  when the router or password changed and the page can't be reached. The screen
-  says "Can't join Wi-Fi" and repeats this.
-- On the bench, hold BOOT (GPIO0) for 3 seconds.
+- Unplug the device within 10 seconds of power-up, three times in a row, then
+  plug it in. Use this when the router or password changed and the page can't be
+  reached. The "Can't join Wi-Fi" screen says so. The old Wi-Fi is kept: if no
+  new network is joined within 15 minutes, the gauge goes back to it, so
+  flickering power can't strand it. The 15 minutes start again when the app
+  sends Wi-Fi details, and after a power cut.
+- The "Set up Wi-Fi again" button on the settings page. This clears the old
+  Wi-Fi for good.
+- On the bench, hold BOOT (GPIO0) for 3 seconds. This also clears it for good.
 
 ### While it runs
 
-- Fetching tides pauses the screen and the page, normally for a few seconds and
-  up to about 40 in the worst case.
-- The tide screen's time turns amber if the tides are over 24 hours old. The tide
-  screen is skipped when no tide is known for the present moment, for example
-  because the data has a hole there. The moon keeps working.
-- Every 10 minutes it logs its uptime, free heap and lowest free heap, to check
-  a long run for restarts and falling memory.
+- The screen and page keep working while tides download. They pause while the
+  phone is getting the station list.
+- The tide screen is skipped when no tide is known for the present moment, for
+  example because the data has a hole there. The moon keeps working.
+- Every 10 minutes it logs its uptime, free heap, lowest free heap, the number
+  of weeks stored and the hours since FlowEbb last answered, to check a long run
+  for restarts and falling memory.
 - Serial monitor (115200 baud): send `w` while pairing to check the Wi-Fi scan
   (it prints a count, not network names); `1` or `2` shows the tide or moon with
   made-up data, and `0` goes back to the real screens. Made-up data also ends by
@@ -217,8 +293,9 @@ This keeps the station and screen choices. Any of these opens pairing again:
 
 Saves what the LCD shows as a PNG. Opening the port restarts the board, so it
 waits first (use about 40 seconds to see the real screens). The board reports
-that restart as a power-on, so treat it like unplugging: three in a row within 10 seconds of starting clear the saved
-Wi-Fi. A capture of the pairing screen always shows PIN 00000000, never the real
+that restart as a power-on, so treat it like unplugging: three in a row within
+10 seconds of starting open pairing (the old Wi-Fi comes back after 15 minutes
+if nobody pairs). A capture of the pairing screen always shows PIN 00000000, never the real
 one.
 
 ### Tests

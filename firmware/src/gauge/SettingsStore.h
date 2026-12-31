@@ -1,4 +1,6 @@
 #pragma once
+#include <cstddef>
+
 #include "core/GaugeSettings.h"
 
 // Settings kept in flash (NVS namespace "gauge"). Device only.
@@ -8,7 +10,14 @@ GaugeSettings load(const ScreenInfo* known, int knownCount);
 // The whole settings object is one string key, so a power cut leaves either
 // the old settings or the new, never a mix.
 bool save(const GaugeSettings&);
-// Count of recent short power-ups in a row; the owner uses it to reset.
+// Count of recent short power-ups in a row; the owner uses it to set up Wi-Fi
+// again.
 int shortRuns();
 void setShortRuns(int);
+
+// A copy of the Wi-Fi driver's settings from before pairing was opened again.
+// It holds the network's name and password: never log or print any of it.
+size_t loadOldWifi(void* out, size_t size);  // bytes read; 0 if none, or if larger than size
+bool saveOldWifi(const void* data, size_t size);
+bool deleteOldWifi();  // true if there is none any more
 }  // namespace SettingsStore

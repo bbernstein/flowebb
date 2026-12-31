@@ -9,14 +9,19 @@
 #include <cstring>
 #include <vector>
 
-#include "../services/FetchBackoff.h"
 #include "Board.h"
+#include "RtcClock.h"
 #include "SettingsServer.h"
 #include "SettingsStore.h"
-#include "TideClient.h"
+#include "TideFetcher.h"
+#include "TideStore.h"
 #include "WifiSetup.h"
 #include "core/ChartMath.h"
+#include "core/DownloadPace.h"
+#include "core/ElapsedMs.h"
+#include "core/RetryTiming.h"
 #include "core/View.h"
+#include "core/WeekPlan.h"
 #include "screens/Screen.h"
 #include "screens/SystemScreens.h"
 
@@ -28,17 +33,22 @@ static const uint32_t HEALTH_LOG_MS = 600000;
 // A nearly full moon closer than NEAR_MOON_KM, so the amber glow can be checked.
 static const int64_t DEMO_MOON_TIME = 1798345600;
 
-// Secure requests run on loop()'s stack, and the station list goes deepest.
+// The station list is a secure request on loop()'s stack, which needs this much.
 SET_LOOP_TASK_STACK_SIZE(16 * 1024);
 
 static Board lcd;
 static LGFX_Sprite canvas(&lcd);
 
 static GaugeSettings settings;
-static TideSeries tides;
-static FetchBackoffState tideBackoff;
+static TideSeries tides;                   // the stored ones around now
+static int64_t tidesTakenAt = 0;           // when they came out of the store
+static DownloadPace downloadPace;
 static bool tideTried = false;             // a request for this station has finished
 static bool stationSavedThisBoot = false;  // the owner just used the page
+
+// FlowEbb last answered (or power-up, or when a station was first chosen), and
+// the Wi-Fi radio last started.
+static ElapsedMs sinceContact, sinceRadioStart;
 
 // The screens picked in settings, in that order. `rotation` indexes this list.
 static const Screen* chosen[MAX_SCREENS];
@@ -89,8 +99,9 @@ static bool applySettings(const GaugeSettings& next) {
     if (!SettingsStore::save(next)) return false;
     if (next.station.id != settings.station.id) {
         // Dropped here, so the old station's tides are never drawn as the new one's.
+        TideStore::useStation(next.station.id);
         tides = TideSeries();
-        tideBackoff = FetchBackoffState();
+        downloadPace.forgetFailures();
         tideTried = false;
         stationSavedThisBoot = true;
     }
@@ -109,22 +120,78 @@ static void startSettingsServer() {
     SettingsServer::begin(hooks);
 }
 
-// Call only from loop(), never while answering the phone. It blocks, and the
-// station can only change in SettingsServer::loop(), so the answer is always for
-// the station that is chosen when it is stored.
-static void refreshTides(int64_t now) {
-    if (!WifiSetup::online() || !clockSet(now) || !settings.hasStation()) return;
-    if (!needsRefresh(tides, settings.station.id, now) || !shouldAttemptFetch(tideBackoff, millis())) return;
+static void takeTides(int64_t now) {
+    tides = TideStore::around(now);
+    tidesTakenAt = now;
+    redrawNow = true;
+}
 
-    const int32_t offset = offsetAt(tides, now, settings.station.timeZoneOffset);
-    if (TideClient::fetch(settings.station, now, offset, tides) == ParseResult::Ok) {
-        recordFetchSuccess(tideBackoff);
-    } else {
-        // Unlike the LED device, never restarts: the moon still works.
-        recordFetchFailure(tideBackoff, millis());
+static void finishDownload(int64_t now) {
+    TideFetcher::Result answer;
+    if (!TideFetcher::take(answer)) return;
+    if (isContact(answer.result)) sinceContact.restart(millis());
+
+    // The station can change during a download. Then the answer is no use, and
+    // says nothing about the new station.
+    const bool wanted = answer.stationId == settings.station.id;
+    if (!wanted) {
+        downloadPace.ended(true, millis(), esp_random());
+        return;
     }
+
+    const bool ok = answer.result == ParseResult::Ok;
+    const bool complete = ok && answer.data.complete();
+    const WeekInfo* stored = findWeek(TideStore::weeks(), answer.week);  // only valid until save()
+    const bool good = ok && goodForPace(stored, complete);
+    if (ok && shouldReplace(stored, complete)) {
+        // Can fail to reach flash, but then it is still kept in memory.
+        TideStore::save(answer.data, now);
+        takeTides(now);
+    }
+    const bool kept = goodAfterSave(TideStore::weeks(), answer.week, answer.data.fetchedAt);
+    downloadPace.ended(good && kept, millis(), esp_random());
     tideTried = true;
     redrawNow = true;
+}
+
+// Safe to call again: does nothing once the task runs. Logs only changes.
+static bool startFetcher() {
+    static bool failed = false;
+    const bool works = TideFetcher::begin();
+    if (!works && !failed) Serial.println("No memory for tide downloads, trying again later");
+    if (works && failed) Serial.println("Tide downloads can start now");
+    failed = !works;
+    return works;
+}
+
+static void startDownload(int64_t now) {
+    if (!WifiSetup::online() || !clockSet(now) || !settings.hasStation()) return;
+    if (TideFetcher::busy() || !downloadPace.ready(millis())) return;
+    const int ahead = TideStore::weeksAhead();
+    const uint32_t pick = downloadPace.pick(refreshDue(TideStore::weeks(), now, ahead));
+    const int32_t week = nextWeek(TideStore::weeks(), now, ahead, pick);
+    if (week == NO_WEEK) return;
+    if (!startFetcher()) {
+        downloadPace.ended(false, millis(), esp_random());
+        return;
+    }
+    TideFetcher::start(settings.station, week, now);
+}
+
+// Some faults end only when the Wi-Fi radio starts afresh.
+static void restartRadioIfCutOff() {
+    const uint32_t ms = millis();
+    sinceRadioStart.update(ms);
+    // Nothing is asked of FlowEbb then, so silence means nothing.
+    if (WifiSetup::pairing() || !settings.hasStation()) {
+        sinceContact.restart(ms);
+        return;
+    }
+    sinceContact.update(ms);
+    if (!radioRestartDue(sinceContact.ms(), sinceRadioStart.ms())) return;
+    Serial.println("No answer from FlowEbb for a day, restarting the Wi-Fi radio");
+    sinceRadioStart.restart(ms);
+    WifiSetup::restartRadio();
 }
 
 static Frame chooseFrame(int64_t now) {
@@ -179,6 +246,9 @@ static void draw(const Frame& frame, const ScreenContext& ctx, const char* shown
             break;
         case View::GettingTime:
             SystemScreens::message(canvas, "Getting the time", "", "");
+            break;
+        case View::NeedsInternet:
+            SystemScreens::message(canvas, "Can't get the time", "Needs the internet", "Trying again");
             break;
         case View::SettingsReminder:
             drawSettingsLink("Settings");
@@ -252,13 +322,22 @@ static bool readKeys() {
     return shot;
 }
 
-// Does not return.
+// For the settings page and BOOT, where someone is there and asked for it. Does
+// not return.
 static void forgetWifi() {
     // BOOT can be held during the first 10 seconds, before loop() clears this.
     SettingsStore::setShortRuns(0);
     SystemScreens::message(canvas, "Wi-Fi cleared", "Restarting", "for setup");
     canvas.pushSprite(0, 0);
     WifiSetup::forgetAndRestart();
+}
+
+// For three quick restarts, which flickering power can cause in an empty house,
+// so the old network is kept. Does not return.
+static void pairAgain() {
+    SystemScreens::message(canvas, "Set up Wi-Fi", "or wait 15 minutes", "");
+    canvas.pushSprite(0, 0);
+    WifiSetup::pairAgainAndRestart();
 }
 
 static void checkForgetButton() {
@@ -280,8 +359,10 @@ static void logHealth() {
     static uint32_t loggedAt = 0;
     if (millis() - loggedAt < HEALTH_LOG_MS) return;
     loggedAt = millis();
-    Serial.printf("Up %lu s, free heap %u, lowest free heap %u\n", (unsigned long)(esp_timer_get_time() / 1000000),
-                  (unsigned)ESP.getFreeHeap(), (unsigned)ESP.getMinFreeHeap());
+    Serial.printf("Up %lu s, free heap %u, lowest free heap %u, %u weeks stored, %u h since contact\n",
+                  (unsigned long)(esp_timer_get_time() / 1000000), (unsigned)ESP.getFreeHeap(),
+                  (unsigned)ESP.getMinFreeHeap(), (unsigned)TideStore::weeks().size(),
+                  (unsigned)(sinceContact.ms() / 3600000));
 }
 
 void setup() {
@@ -289,21 +370,26 @@ void setup() {
     Serial.println("\nFlowEbb tide gauge");
 
     // First, so that even a very short power-up counts. Saved before anything
-    // can restart, so a forget never repeats.
+    // can restart, so opening pairing never repeats.
     const BootDecision boot = onPowerUp(SettingsStore::shortRuns(), esp_reset_reason() == ESP_RST_POWERON);
     SettingsStore::setShortRuns(boot.shortRuns);
 
     pinMode(BOOT_BUTTON, INPUT_PULLUP);
     lcd.init();
     lcd.setBrightness(180);
+    RtcClock::begin();
     canvas.setColorDepth(16);
     canvas.setPsram(true);
     if (!canvas.createSprite(SCREEN, SCREEN)) Serial.println("No memory for the screen buffer");
-    if (boot.forgetWifi) forgetWifi();
+    if (boot.forgetWifi) pairAgain();
     SystemScreens::message(canvas, "FlowEbb", "Starting", "");
     canvas.pushSprite(0, 0);
 
     useSettings(loadSettings());
+    // Before Wi-Fi, so that saved tides show without it. Slow on the very first
+    // start, when it formats the flash.
+    TideStore::begin(settings.station.id, time(nullptr));
+    startFetcher();
     WifiSetup::begin();
 }
 
@@ -318,6 +404,7 @@ void loop() {
     }
     checkForgetButton();
     WifiSetup::loop();
+    RtcClock::loop();
 
     // Started on each join rather than at boot: the time client waits longer
     // after each failure, up to minutes, and pairing can take that long.
@@ -328,15 +415,22 @@ void loop() {
         serving = true;
         startSettingsServer();
     }
-    // Answering the phone and fetching tides can both block for longer than a
-    // quick restart lasts. Neither starts until the count is cleared, or
-    // unplugging during one would count as a quick restart. The phone just waits.
+    // Answering the phone can block for longer than a quick restart lasts. It
+    // doesn't start until the count is cleared, or unplugging meanwhile would
+    // count as a quick restart. The phone just waits.
     if (shortRunOver) SettingsServer::loop();
+    restartRadioIfCutOff();
     logHealth();
 
     const bool shot = readKeys();
     if (demo && millis() - demoStartedAt >= DEMO_MS) setDemo(nullptr);
     const int64_t now = time(nullptr);
+    if (showAgainDue(tidesTakenAt, now)) takeTides(now);
+    // Not in the first 10 seconds, so that flickering power starts no downloads.
+    if (shortRunOver) {
+        finishDownload(now);
+        startDownload(now);
+    }
 
     Frame frame = chooseFrame(now);
     if (demo) {
@@ -362,7 +456,5 @@ void loop() {
         draw(frame, ctx, "00000000");
         dumpCanvas();
     }
-    // Last, so a station saved in this pass is on the LCD before the wait.
-    if (shortRunOver) refreshTides(now);
     delay(20);
 }

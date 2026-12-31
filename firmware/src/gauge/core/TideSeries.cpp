@@ -13,29 +13,6 @@ constexpr int64_t DAY = 86400;
 // a line drawn across that would look like a real tide.
 constexpr int64_t MAX_GAP = 30 * 60;
 
-// Days since 1970-01-01 for a civil date (Howard Hinnant's algorithm).
-// timegm is missing on the device, so dates are converted by arithmetic.
-int64_t daysFromCivil(int64_t y, int m, int d) {
-    y -= m <= 2;
-    int64_t era = (y >= 0 ? y : y - 399) / 400;
-    int64_t yoe = y - era * 400;
-    int64_t doy = (153 * (m + (m > 2 ? -3 : 9)) + 2) / 5 + d - 1;
-    int64_t doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
-    return era * 146097 + doe - 719468;
-}
-
-void civilFromDays(int64_t z, int64_t& y, int& m, int& d) {
-    z += 719468;
-    int64_t era = (z >= 0 ? z : z - 146096) / 146097;
-    int64_t doe = z - era * 146097;
-    int64_t yoe = (doe - doe / 1460 + doe / 36524 - doe / 146096) / 365;
-    int64_t doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
-    int64_t mp = (5 * doy + 2) / 153;
-    d = (int)(doy - (153 * mp + 2) / 5 + 1);
-    m = (int)(mp < 10 ? mp + 3 : mp - 9);
-    y = yoe + era * 400 + (m <= 2);
-}
-
 int64_t floorDiv(int64_t a, int64_t b) {
     int64_t q = a / b;
     return (a % b != 0 && ((a < 0) != (b < 0))) ? q - 1 : q;
@@ -73,6 +50,31 @@ void sortUnique(std::vector<T>& v) {
 }
 
 }  // namespace
+
+int64_t daysFromCivil(int64_t y, int m, int d) {
+    y -= m <= 2;
+    int64_t era = (y >= 0 ? y : y - 399) / 400;
+    int64_t yoe = y - era * 400;
+    int64_t doy = (153 * (m + (m > 2 ? -3 : 9)) + 2) / 5 + d - 1;
+    int64_t doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
+    return era * 146097 + doe - 719468;
+}
+
+void civilFromDays(int64_t z, int64_t& y, int& m, int& d) {
+    z += 719468;
+    int64_t era = (z >= 0 ? z : z - 146096) / 146097;
+    int64_t doe = z - era * 146097;
+    int64_t yoe = (doe - doe / 1460 + doe / 36524 - doe / 146096) / 365;
+    int64_t doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    int64_t mp = (5 * doy + 2) / 153;
+    d = (int)(doy - (153 * mp + 2) / 5 + 1);
+    m = (int)(mp < 10 ? mp + 3 : mp - 9);
+    y = yoe + era * 400 + (m <= 2);
+}
+
+bool isContact(ParseResult r) {
+    return r == ParseResult::Ok || r == ParseResult::NoData || r == ParseResult::ApiError;
+}
 
 ParseResult parseTides(const char* json, size_t len, const std::string& stationId, int64_t now,
                        TideSeries& out, ArduinoJson::Allocator* alloc) {
@@ -155,17 +157,7 @@ int32_t offsetAt(const TideSeries& s, int64_t t, int32_t fallback) {
     return (t - lo->time <= hi->time - t) ? lo->offset : hi->offset;
 }
 
-bool needsRefresh(const TideSeries& s, const std::string& stationId, int64_t now) {
-    if (s.fetchedAt == 0 || s.stationId != stationId) return true;
-    int64_t age = now - s.fetchedAt;
-    // Negative when the clock was set back, so the real age is unknown.
-    if (age < 0 || age >= 12 * HOUR) return true;
-    // A short or patchy answer resets the retry backoff, so wait 15 minutes before
-    // asking again or the device would request tides on every loop pass.
-    return age >= 15 * 60 && (!coversNow(s, now) || s.points.back().time < now + 13 * HOUR);
-}
-
-bool isStale(const TideSeries& s, int64_t now) { return now - s.fetchedAt > DAY; }
+bool isStale(const TideSeries& s, int64_t now) { return now - s.fetchedAt > 30 * DAY; }
 
 std::string stationLocalIso(int64_t t, int32_t offset) {
     int64_t local = t + offset;
@@ -198,14 +190,14 @@ std::string heightText(float feet) {
     return buf;
 }
 
-std::string tidesRequestBody(const std::string& stationId, int64_t now, int32_t offset) {
+std::string tidesRequestBody(const std::string& stationId, int64_t from, int64_t to, int32_t offset) {
     // The ID goes in as a variable so it can never alter the query text.
     JsonDocument doc;
     doc["operationName"] = "GetTides";
     JsonObject vars = doc["variables"].to<JsonObject>();
     vars["stationId"] = stationId;
-    vars["startDateTime"] = stationLocalIso(now - 13 * HOUR, offset);
-    vars["endDateTime"] = stationLocalIso(now + 49 * HOUR, offset);
+    vars["startDateTime"] = stationLocalIso(from, offset);
+    vars["endDateTime"] = stationLocalIso(to, offset);
     doc["query"] =
         "query GetTides($stationId: ID!, $startDateTime: String!, $endDateTime: String!) {"
         " tides(stationId: $stationId, startDateTime: $startDateTime, endDateTime: $endDateTime) {"

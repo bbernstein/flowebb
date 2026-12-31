@@ -43,8 +43,30 @@ void test_never_online_joins_then_cant_join() {
     in.online = false;
     in.everOnline = false;
     in.sinceFirstOnlineMs = 0;
+    in.anyScreenReady = false;
     in.offlineMs = 29999;
     TEST_ASSERT_EQUAL(View::Joining, chooseView(in));
+    in.offlineMs = 30000;
+    TEST_ASSERT_EQUAL(View::CantJoin, chooseView(in));
+}
+
+void test_never_online_with_saved_tides_shows_screens() {
+    ViewInputs in = settled();
+    in.online = false;
+    in.everOnline = false;
+    in.sinceFirstOnlineMs = 0;
+    in.offlineMs = 5000;
+    TEST_ASSERT_EQUAL(View::Screens, chooseView(in));
+    in.offlineMs = 600000;
+    TEST_ASSERT_EQUAL(View::Screens, chooseView(in));
+}
+
+void test_never_online_without_clock_cant_join() {
+    ViewInputs in = settled();
+    in.online = false;
+    in.everOnline = false;
+    in.sinceFirstOnlineMs = 0;
+    in.clockSet = false;
     in.offlineMs = 30000;
     TEST_ASSERT_EQUAL(View::CantJoin, chooseView(in));
 }
@@ -63,6 +85,15 @@ void test_clock_not_set_gets_time() {
     ViewInputs in = settled();
     in.clockSet = false;
     TEST_ASSERT_EQUAL(View::GettingTime, chooseView(in));
+}
+
+void test_no_time_after_two_minutes_needs_internet() {
+    ViewInputs in = settled();
+    in.clockSet = false;
+    in.sinceFirstOnlineMs = 119999;
+    TEST_ASSERT_EQUAL(View::GettingTime, chooseView(in));
+    in.sinceFirstOnlineMs = 120000;
+    TEST_ASSERT_EQUAL(View::NeedsInternet, chooseView(in));
 }
 
 void test_reminder_beats_slow_clock() {
@@ -242,8 +273,11 @@ int main() {
     RUN_TEST(test_pairing_wins_over_everything);
     RUN_TEST(test_no_station_online_asks_to_choose);
     RUN_TEST(test_never_online_joins_then_cant_join);
+    RUN_TEST(test_never_online_with_saved_tides_shows_screens);
+    RUN_TEST(test_never_online_without_clock_cant_join);
     RUN_TEST(test_offline_without_station_joins_then_cant_join);
     RUN_TEST(test_clock_not_set_gets_time);
+    RUN_TEST(test_no_time_after_two_minutes_needs_internet);
     RUN_TEST(test_reminder_beats_slow_clock);
     RUN_TEST(test_reminder_for_first_twenty_seconds);
     RUN_TEST(test_no_reminder_when_station_saved_this_boot);

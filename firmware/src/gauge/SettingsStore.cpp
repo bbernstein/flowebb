@@ -6,6 +6,7 @@ namespace {
 const char* NS = "gauge";
 const char* KEY_SETTINGS = "settings";
 const char* KEY_RUNS = "runs";
+const char* KEY_OLD_WIFI = "oldWifi";
 }  // namespace
 
 namespace SettingsStore {
@@ -45,6 +46,31 @@ void setShortRuns(int n) {
     if (!p.begin(NS, false)) return;
     p.putInt(KEY_RUNS, n);
     p.end();
+}
+
+size_t loadOldWifi(void* out, size_t size) {
+    Preferences p;
+    if (!p.begin(NS, true)) return 0;
+    // Checked first, because reading a missing key logs an error.
+    size_t length = p.isKey(KEY_OLD_WIFI) ? p.getBytes(KEY_OLD_WIFI, out, size) : 0;
+    p.end();
+    return length;
+}
+
+bool saveOldWifi(const void* data, size_t size) {
+    Preferences p;
+    if (!p.begin(NS, false)) return false;
+    size_t written = p.putBytes(KEY_OLD_WIFI, data, size);
+    p.end();
+    return written == size;
+}
+
+bool deleteOldWifi() {
+    Preferences p;
+    if (!p.begin(NS, false)) return false;
+    bool gone = !p.isKey(KEY_OLD_WIFI) || p.remove(KEY_OLD_WIFI);
+    p.end();
+    return gone;
 }
 
 }  // namespace SettingsStore

@@ -6,7 +6,12 @@
 #include <WiFiProv.h>
 #include <esp_wifi.h>
 
+#include <cstring>
+
+#include "SettingsStore.h"
 #include "core/ElapsedMs.h"
+#include "core/RetryTiming.h"
+#include "core/WifiCopy.h"
 
 // Arduino's event task also reads every finished Wi-Fi scan, and reading empties
 // the list. It often beat Bluetooth setup to it, so the phone app was told there
@@ -21,8 +26,6 @@ extern "C" uint16_t wifi_prov_mgr_wifi_scan_result_count(void);
 
 namespace {
 
-const uint32_t RETRY_MS = 30000;
-
 char provName[16];
 char pinText[9];
 char host[20];
@@ -33,11 +36,15 @@ volatile WifiSetup::PairState provState = WifiSetup::PairState::Waiting;
 // WiFi.status() is not used for this: after some drops (reason AUTH_EXPIRE) it
 // keeps saying "connected" until the address expires, about 2 minutes later.
 volatile bool linkUp = false;
+volatile bool detailsArrived = false;  // loop() clears it
 
 // Written by loop() only.
 bool isPairing = false, isOnline = false, joinedOnce = false, mdnsUp = false;
 uint32_t lastRetry = 0;
 ElapsedMs offline, sinceFirstOnline;
+// Set while a copy of the old network waits in flash for a new one to be joined.
+bool hasOldWifi = false;
+ElapsedMs sinceLastAttempt;  // power-up, or Wi-Fi details arriving
 
 void onWiFiEvent(arduino_event_t* event) {
     switch (event->event_id) {
@@ -47,6 +54,7 @@ void onWiFiEvent(arduino_event_t* event) {
             break;
         case ARDUINO_EVENT_PROV_CRED_RECV:
             provState = WifiSetup::PairState::Joining;
+            detailsArrived = true;
             Serial.println("Wi-Fi details received");
             break;
         case ARDUINO_EVENT_PROV_CRED_FAIL:
@@ -64,6 +72,7 @@ void onWiFiEvent(arduino_event_t* event) {
             break;
         case ARDUINO_EVENT_WIFI_STA_DISCONNECTED:
         case ARDUINO_EVENT_WIFI_STA_LOST_IP:
+        case ARDUINO_EVENT_WIFI_STA_STOP:  // the radio was turned off
             linkUp = false;
             break;
         default:
@@ -75,6 +84,65 @@ bool startMdns() {
     if (!MDNS.begin(host)) return false;
     MDNS.addService("http", "tcp", 80);
     return true;
+}
+
+static_assert(offsetof(wifi_config_t, sta.ssid) == 0, "wifiCopyUsable() reads the name from the first byte");
+
+bool loadOldWifi(wifi_config_t& out) {
+    size_t length = SettingsStore::loadOldWifi(&out, sizeof(out));
+    return wifiCopyUsable((const uint8_t*)&out, length, sizeof(out));
+}
+
+void deleteOldWifi() {
+    if (!SettingsStore::deleteOldWifi()) Serial.println("Could not delete the copy of the old Wi-Fi");
+}
+
+// Makes sure flash holds a copy of the network the driver has saved, or an
+// earlier copy. The driver must be running. False if there is none, or it could
+// not be written.
+bool keepOldWifi() {
+    wifi_config_t saved, copy;
+    // Never replaced: the driver may by now hold details that don't work.
+    if (loadOldWifi(copy)) return true;
+    if (esp_wifi_get_config(WIFI_IF_STA, &saved) != ESP_OK) return false;
+    if (!wifiCopyUsable((const uint8_t*)&saved, sizeof(saved), sizeof(saved))) return false;
+    if (!SettingsStore::saveOldWifi(&saved, sizeof(saved))) return false;
+    return loadOldWifi(copy) && memcmp(&copy, &saved, sizeof(copy)) == 0;
+}
+
+// Gives the old network back to the driver and restarts. Returns only if that
+// failed, with the copy kept and pairing or joining still going.
+void goBackToOldWifi() {
+    wifi_config_t old, now;
+    if (!loadOldWifi(old)) return;
+    // Arduino's event task rejoins after a drop by reading the driver's settings
+    // and writing them again, which could undo this. The wait lets a rejoin that
+    // has already begun finish, and with the radio off none can start.
+    WiFi.setAutoReconnect(false);
+    delay(100);
+    esp_wifi_stop();
+    // To flash, not RAM: pairing changes this while it starts.
+    bool done = esp_wifi_set_storage(WIFI_STORAGE_FLASH) == ESP_OK &&
+                esp_wifi_set_config(WIFI_IF_STA, &old) == ESP_OK &&
+                esp_wifi_get_config(WIFI_IF_STA, &now) == ESP_OK &&
+                strncmp((const char*)now.sta.ssid, (const char*)old.sta.ssid, sizeof(old.sta.ssid)) == 0 &&
+                strncmp((const char*)now.sta.password, (const char*)old.sta.password, sizeof(old.sta.password)) == 0;
+    if (done) {
+        deleteOldWifi();
+        ESP.restart();
+    }
+    Serial.println("Could not go back to the old Wi-Fi, trying again later");
+    esp_wifi_start();
+    WiFi.setAutoReconnect(true);
+}
+
+// The driver must be running.
+void clearDriverAndRestart() {
+    // Clears only the Wi-Fi driver's own storage, not the "gauge" settings.
+    esp_err_t err = esp_wifi_restore();
+    if (err != ESP_OK) Serial.printf("Could not clear Wi-Fi: error %d\n", err);
+    delay(1000);
+    ESP.restart();
 }
 
 }  // namespace
@@ -89,6 +157,9 @@ void begin() {
 
     offline.restart(millis());
     lastRetry = millis();
+    wifi_config_t old;
+    hasOldWifi = loadOldWifi(old);
+    sinceLastAttempt.restart(millis());
     WiFi.onEvent(onWiFiEvent);
     WiFi.mode(WIFI_STA);  // radio on first, so the PIN comes from real entropy
     snprintf(pinText, sizeof(pinText), "%08u", (unsigned)(esp_random() % 100000000u));
@@ -113,17 +184,38 @@ void loop() {
         mdnsUp = startMdns();
     }
 
+    if (isOnline && hasOldWifi) {
+        deleteOldWifi();
+        hasOldWifi = false;
+    }
+    sinceLastAttempt.update(ms);
+    if (detailsArrived) {
+        detailsArrived = false;
+        sinceLastAttempt.restart(ms);
+    }
+    // Also when not pairing: details that arrived just before a power cut can be
+    // wrong, and then the gauge starts by trying to join with them.
+    if (pairingOver(hasOldWifi, sinceLastAttempt.ms())) {
+        Serial.println("No new Wi-Fi joined, going back to the old one");
+        goBackToOldWifi();
+        sinceLastAttempt.restart(millis());
+    }
+
     if (isOnline || isPairing) {
         offline.restart(ms);
         lastRetry = ms;
         return;
     }
     offline.update(ms);
-    if (ms - lastRetry >= RETRY_MS) {
+    if (ms - lastRetry >= wifiRetryMs(offline.ms())) {
         lastRetry = ms;
-        // Not WiFi.begin(), which does nothing while status() still says
-        // "connected". reconnect() always asks the driver to join.
-        WiFi.reconnect();
+        if (WiFi.getMode() == WIFI_OFF) {
+            WiFi.begin();  // restartRadio() could not turn it on again
+        } else {
+            // Not WiFi.begin(), which does nothing while status() still says
+            // "connected". reconnect() always asks the driver to join.
+            WiFi.reconnect();
+        }
     }
 }
 
@@ -140,11 +232,38 @@ const char* hostName() { return host; }
 void forgetAndRestart() {
     // The driver must be running, and at boot it isn't yet.
     WiFi.mode(WIFI_STA);
-    // Clears only the Wi-Fi driver's own storage, not the "gauge" settings.
-    esp_err_t err = esp_wifi_restore();
-    if (err != ESP_OK) Serial.printf("Could not clear Wi-Fi: error %d\n", err);
+    // First, or a power cut here would bring the forgotten network back.
+    deleteOldWifi();
+    clearDriverAndRestart();
+}
+
+void pairAgainAndRestart() {
+    WiFi.mode(WIFI_STA);  // as above
+    if (keepOldWifi()) clearDriverAndRestart();
+    Serial.println("No Wi-Fi to keep, nothing cleared");
     delay(1000);
     ESP.restart();
+}
+
+void restartRadio() {
+    if (isPairing || provisioning) return;
+    // Now, not at the next loop(), or a download could start in between.
+    isOnline = false;
+    // Arduino's event task rejoins after a drop by itself, which would turn the
+    // radio on again halfway through this. The wait lets a rejoin that has
+    // already begun finish.
+    WiFi.setAutoReconnect(false);
+    delay(100);
+    if (mdnsUp) MDNS.end();
+    mdnsUp = false;  // loop() starts it again once joined
+    // The driver reads the saved network from flash when it starts again. The
+    // network interface stays, and with it the settings server's port. linkUp
+    // follows the events, so it stays right even if the radio won't turn off.
+    WiFi.mode(WIFI_OFF);
+    delay(100);  // for the last events of the old link
+    WiFi.setAutoReconnect(true);
+    WiFi.begin();
+    lastRetry = millis();
 }
 
 void printScanCheck() {

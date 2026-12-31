@@ -8,7 +8,7 @@ namespace WifiSetup {
 enum class PairState { Waiting, Joining, Refused };
 
 void begin();  // joins the saved network, or starts pairing
-void loop();   // retries a lost link
+void loop();   // retries a lost link; can restart to go back to the old network
 
 bool pairing();
 PairState pairState();
@@ -23,9 +23,17 @@ const char* pairingName();  // "PROV_XXXXXX"
 const char* pin();
 const char* hostName();  // "flowebb-xxxxxx"
 
-// Clears the saved network, keeps the station and screens. Also works before
-// begin(). Does not return.
-void forgetAndRestart();
+// Both open pairing, keep the station and screens, also work before begin(), and
+// don't return.
+void forgetAndRestart();  // clears the saved network for good
+// Keeps a copy of the saved network. The gauge goes back to it after 15 minutes
+// without new Wi-Fi details that work. If no copy can be kept, clears nothing.
+void pairAgainAndRestart();
+
+// Turns the radio off and on and joins the saved network again, for when nothing
+// has answered in a long time. Keeps the clock and everything on the screen. Does
+// nothing while pairing. Takes a moment; call only from loop().
+void restartRadio();
 
 // Runs the scan the phone app asks for and prints how many networks setup
 // found, never their names. Only while pairing.
