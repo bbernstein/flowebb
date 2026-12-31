@@ -15,12 +15,12 @@ Read the root `CLAUDE.md` first. Run every command below from `web/`.
 | Path | Contents |
 |---|---|
 | `src/app/` | App Router entry (`layout.tsx`, `page.tsx`, `providers.tsx`) |
-| `src/components/` | `TideInfo`, `TideChart` (+ `tideChartOptions`, `YAxisOverlay`), `Map`, `LocationButton`, `BuildInfo`, `MoonRow`, `MoonIcon`, `MoonDetails` |
-| `src/context/` | `TideContext`, `StationContext`: GraphQL queries and state |
+| `src/components/` | `TideInfo`, `TideChart` (+ `tideChartOptions`, `YAxisOverlay`), `Map`, `PlaceSearch`, `GaugePanel` (sends settings to a linked tide gauge), `LocationButton`, `BuildInfo`, `MoonRow`, `MoonIcon`, `MoonDetails` |
+| `src/context/` | `TideContext`, `StationContext`: GraphQL queries and state; `deviceSettings.ts`: the gauge settings query and mutation |
 | `src/apollo/client.ts` | Apollo client setup |
 | `src/config/environment.ts` | reads `NEXT_PUBLIC_API_URL` (defaults to `http://localhost:8080`) |
-| `src/hooks/` | `useTideDays` (per-station-day cache and fetch), `useChartPan` (drag, momentum, wheel, keys), `useElementWidth` |
-| `src/types/`, `src/utils/` | types; utilities (chart scale/zoom/pan/momentum, `tideDays`, `dateTime`, `storage`, `initialLocation`, `moon`, `moonDays`, `moonText`) with tests in `src/utils/__tests__/` |
+| `src/hooks/` | `useTideDays` (per-station-day cache and fetch), `useChartPan` (drag, momentum, wheel, keys), `useElementWidth`, `useGaugeLinks` (gauges linked to this browser) |
+| `src/types/`, `src/utils/` | types; utilities (chart scale/zoom/pan/momentum, `tideDays`, `dateTime`, `storage`, `initialLocation`, `moon`, `moonDays`, `moonText`, `gaugeLink`, `gaugeStorage`, `placeSearch`) with tests in `src/utils/__tests__/` |
 | `scripts/deploy-frontend.sh` | build + S3 sync + CloudFront invalidation |
 
 ## Commands
@@ -52,6 +52,12 @@ manually from `main`. Only dispatch it with the owner's go-ahead.
 - GraphQL queries live in `src/context/`. Only request fields that exist in
   `backend/graph/schema.graphql`. There is no codegen, so check the schema by hand.
   If you need a new field, that is a `backend/` change first (see the root protocol).
+- A tide gauge's private link and secret let anyone change that gauge. Never log
+  them, or put them in a request except as the `secret` variable of
+  `setDeviceSettings` ([0053](../docs/decisions/0053-device-settings-by-private-link.md)).
+- A station the site selects by itself must never be offered for sending to a gauge.
+- Place search calls Photon, an outside service, only through
+  `src/utils/placeSearch.ts` and only when the visitor asks, not while typing.
 - Run `npm run lint` and `npm test` before reporting. Run `npm run build` when
   you change config, routing, or imports.
 
@@ -78,4 +84,6 @@ Key decisions:
 - [0044: The tide chart jumps to a date with the browser's native date input](../docs/decisions/0044-chart-date-jump-native-input.md)
 - [0045: The tide chart shows a daily moon row computed in the browser](../docs/decisions/0045-tide-chart-moon-row.md)
 - [0012: Highcharts for the tide chart; accessibility module currently disabled](../docs/decisions/0012-highcharts-tide-chart-accessibility.md)
+- [0036: A first visit always ends on the map, with a location fallback](../docs/decisions/0036-first-visit-always-reaches-interactive.md)
+- [0053: Device settings are stored by the API under a hash of a private link](../docs/decisions/0053-device-settings-by-private-link.md)
 - [0006: Use Material UI for web components, not Tailwind or shadcn/ui](../docs/decisions/0006-mui-component-library.md)

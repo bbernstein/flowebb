@@ -8,6 +8,8 @@ Read the root `CLAUDE.md` first. Run every command below from `backend/`.
 - gqlgen v0.17.64 for the GraphQL server. The schema is `graph/schema.graphql`.
 - AWS Lambda (arm64, custom-runtime `bootstrap` binary), function `flowebb-graphql-prod`.
 - Caches: LRU in memory, DynamoDB (tide predictions), S3 (station list).
+- Stored data: tide gauge settings, in the DynamoDB table named by
+  `DEVICE_SETTINGS_TABLE`.
 - Data source: the NOAA tides and currents API.
 
 ## Directory map
@@ -18,10 +20,12 @@ Read the root `CLAUDE.md` first. Run every command below from `backend/`.
 | `cmd/stations/`, `cmd/tides/` | standalone handlers (not deployed by CI) |
 | `graph/schema.graphql` | **the API contract for every client** |
 | `graph/schema.resolvers.go`, `graph/resolver.go` | resolvers (hand-written) |
+| `graph/handler.go`, `graph/limits.go` | GraphQL server setup, what errors and panics may say; one device settings field per request |
 | `graph/generated/`, `graph/model/` | gqlgen output: regenerate, never hand-edit |
 | `internal/tide/` | tide prediction and extremes logic |
 | `internal/station/` | NOAA station client |
 | `internal/cache/` | LRU, DynamoDB, and S3 caches |
+| `internal/device/` | tide gauge settings: secret and key, checks, DynamoDB store ([0053](../docs/decisions/0053-device-settings-by-private-link.md)) |
 | `internal/config/` | env-driven config (`CACHE_*` variables) |
 | `internal/timezone/` | lat/lon to IANA zone lookup for stations ([0038](../docs/decisions/0038-backend-noaa-gmt-and-iana-station-zone.md)) |
 | `internal/models/`, `internal/api/`, `internal/handler/`, `pkg/http/` | models, handlers, HTTP client |
@@ -73,7 +77,13 @@ dispatch it with the owner's go-ahead. Do not deploy from your machine.
   root `CLAUDE.md`). Firmware reads `tides { localTime waterLevel tideType
   timeZoneOffsetSeconds extremes { type timestamp height } }`. The web app
   reads those plus `nearestStation`, `predictions`, and `stations { ... }`.
+  The tide gauge also reads more `tides` fields, `stations` and `deviceSettings`
+  ([0026](../docs/decisions/0026-device-graphql-contract.md)), and the web app
+  reads `deviceSettings` and sends `setDeviceSettings`.
   Search `web/src/` and `firmware/src/` before touching any field.
+- Never log, or repeat in an error, a gauge's secret or key
+  ([0053](../docs/decisions/0053-device-settings-by-private-link.md)).
+  `deviceSettings` is null only when nothing is stored; every failure is an error.
 - Tests must not call the real NOAA API or AWS. Use the existing interfaces and mocks.
 - The module path is `github.com/bbernstein/flowebb/backend`. Use it for every
   internal import.
@@ -102,3 +112,4 @@ Key decisions:
 - [0050: Days from a failed NOAA request are not cached, and are filled from highs and lows](../docs/decisions/0050-failed-noaa-requests-not-cached.md)
 - [0051: Failed NOAA requests are retried within a time limit](../docs/decisions/0051-noaa-requests-are-retried.md)
 - [0046: Backend coverage threshold is 90%, in CI and locally](../docs/decisions/0046-backend-coverage-90.md)
+- [0053: Device settings are stored by the API under a hash of a private link](../docs/decisions/0053-device-settings-by-private-link.md)

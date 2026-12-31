@@ -28,8 +28,8 @@ section says "gauge", it is about the LED device.
 | `src/models/`, `src/storage/`, `src/utils/` | tide data model, Preferences storage, helpers |
 | `src/config/config.h` | station ID, location, timing, LED settings (committed) |
 | `src/config/wifi_credentials.h.template` | template for Wi-Fi credentials and `TIDE_API_ENDPOINT` |
-| `src/gauge/` | the tide gauge: its own `main.cpp`, Wi-Fi setup (`WifiSetup.*`), settings server and storage (`SettingsStore.*`), tide client, background downloads (`TideFetcher.*`), weeks of tides in flash (`TideStore.*`), optional clock module (`RtcClock.*`) |
-| `src/gauge/core/` | gauge logic with no Arduino or LovyanGFX includes, tested on the Mac: `chooseView`, request reader, private link and its key, settings and tide parsing, moon and moon picture, chart maths, week storage format, rules for stored files, download planning and pacing, retry timing, clock module registers, the old Wi-Fi copy check |
+| `src/gauge/` | the tide gauge: its own `main.cpp`, Wi-Fi setup (`WifiSetup.*`), settings server and storage (`SettingsStore.*`), API client (`TideClient.*`), background downloads and checks for website settings (`TideFetcher.*`), weeks of tides in flash (`TideStore.*`), optional clock module (`RtcClock.*`) |
+| `src/gauge/core/` | gauge logic with no Arduino or LovyanGFX includes, tested on the Mac: `chooseView`, request reader, private link and its key, settings and tide parsing, settings sent from the website (`DeviceSettings`) and when to check for them (`CheckPace`), moon and moon picture, chart maths, week storage format, rules for stored files, download planning and pacing, retry timing, clock module registers, the old Wi-Fi copy check |
 | `src/gauge/screens/` | what each screen draws (tide, moon, system messages) |
 | `src/gauge/web/` | the settings page and its search code, embedded in the firmware |
 | `tools/gauge_screenshot.py` | saves what the gauge LCD shows as a PNG |
@@ -79,12 +79,16 @@ not build the ESP32 image, so run `pio run` yourself before reporting.
   `extremes { localTime }` and `stations { id name state latitude timeZoneOffset }`
   from `stations(lat: 0, lon: 0, limit: 5000)`. It relies on `limit: 5000`
   returning every station. It asks for one week at a time (plus 2 hours each
-  side), up to 57 weeks ahead. Do not break these either
+  side), up to 57 weeks ahead. It also reads `deviceSettings(key) { version
+  station { id name state latitude timeZoneOffset } screens intervalSeconds }`,
+  where null means nothing was sent
+  ([0053](../docs/decisions/0053-device-settings-by-private-link.md)). Do not break these either
   ([0026](../docs/decisions/0026-device-graphql-contract.md)).
 - Gauge: `src/gauge/core/` must not include `Arduino.h` or LovyanGFX. Gauge
   code must compile as C++11 (the device build), though native tests are C++17.
   Never log or print the pairing PIN, Wi-Fi name or Wi-Fi password, or the
-  private link, its secret or its key (`core/DeviceKey.h`). Never serve them in
+  private link, its secret or its key (`core/DeviceKey.h`), nor the request or
+  answer of a check for website settings. Never serve them in
   an HTTP answer either. Nothing in `src/gauge/` may change the LED device, and the LED device must not read `gauge/`.
 - Gauge: the settings server's request reader relies on protected members of
   Arduino core 2.0.17 and the Wi-Fi scan fix relies on that core's internals.
@@ -118,6 +122,7 @@ Key decisions:
 - [0022: Firmware is split into config, models, services, storage, display and utils](../docs/decisions/0022-firmware-module-layout.md)
 - [0049: The tide gauge is a second build in firmware/, set up over Bluetooth and a settings page on the device](../docs/decisions/0049-gauge-round-display-firmware.md)
 - [0052: The tide gauge stores 13 months of tides and runs without Wi-Fi](../docs/decisions/0052-gauge-offline-season.md)
+- [0053: Device settings are stored by the API under a hash of a private link](../docs/decisions/0053-device-settings-by-private-link.md)
 - [0037: Firmware logic is unit-tested on the host through a native PlatformIO env](../docs/decisions/0037-firmware-host-unit-tests.md)
 - [0032: Battery power: 2xAA through a boost converter, sized by duty cycle](../docs/decisions/0032-battery-power-budget.md)
 - [0039: Firmware backs off failed fetches and rejects bad cached data](../docs/decisions/0039-firmware-fetch-backoff-and-cache-validation.md)

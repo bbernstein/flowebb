@@ -1,6 +1,6 @@
 # 0049: The tide gauge is a second build in firmware/, set up over Bluetooth and a settings page on the device
 
-**Status:** Accepted (amended by 0052)
+**Status:** Accepted (amended by 0052 and 0053)
 
 **Date:** 2026-12-16
 
@@ -10,6 +10,14 @@ restarts keep the old Wi-Fi for when nobody pairs ("Three quick restarts clear
 the Wi-Fi"). Tides download in their own task, so only the station list still
 makes the loop wait ("The loop waits"). The gauge also no longer uses
 `FetchBackoff`.
+
+**Note (2026-12-31):** [0053](0053-device-settings-by-private-link.md) adds setting
+up the gauge from the website, which this record had rejected for now. The QR code
+now opens the website with the gauge's private link; the address of the gauge's own
+page stays below it as text, and is in the code only if the link can't be saved. The
+gauge now asks the API for settings about once an hour, or every 5 s at first while
+it has no station, and uses `FetchBackoff` again for those checks. The settings page
+can also replace the private link. Everything else about the page still holds.
 
 ## Context
 

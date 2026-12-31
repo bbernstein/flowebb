@@ -1,8 +1,12 @@
 # 0017: Remember the last location and station in browser storage
 
-**Status:** Accepted
+**Status:** Accepted (amended by 0053)
 
 **Date:** 2024-12-31
+
+**Note (2026-12-31):** [0053](0053-device-settings-by-private-link.md) adds a third
+record, `gauges` (`web/src/utils/gaugeStorage.ts`): the private links and names of
+the tide gauges linked to this browser. They are secrets, so never log them.
 
 ## Context
 

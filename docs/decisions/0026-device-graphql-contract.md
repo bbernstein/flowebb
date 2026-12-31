@@ -35,6 +35,12 @@ for one week at a time, with 2 hours added at each end, for the current week and
 up to 57 weeks ahead. The fields are the same. The API must keep answering for
 dates that far ahead.
 
+**Note (2026-12-31):** since [0053](0053-device-settings-by-private-link.md) the
+gauge also reads `deviceSettings(key) { version station { id name state latitude
+timeZoneOffset } screens intervalSeconds }`. Null must keep meaning "nothing
+stored", and every failure must stay an error. The same rule applies: do not
+remove or rename these.
+
 ## Alternatives rejected
 
 - Computing tides on the device, or keeping the older REST endpoint: not

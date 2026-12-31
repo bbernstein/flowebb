@@ -2,7 +2,8 @@
 
 The FlowEbb web app at https://app.flowebb.com/: a fully static Next.js site
 that maps nearby NOAA tide stations and charts tides for the selected station.
-It calls the GraphQL API at `https://api.flowebb.com/graphql` from the browser.
+It calls the GraphQL API at `https://api.flowebb.com/graphql` from the browser. It
+can also send a station and screen choices to a FlowEbb tide gauge.
 
 Rules for contributors and agents are in [`CLAUDE.md`](CLAUDE.md).
 
@@ -43,19 +44,25 @@ Leaflet, Highcharts. There is no server: no API routes, SSR, or server actions.
 ## Features
 
 - Map of nearby stations; picking a location selects the nearest station.
+- Search for a town or place. The text goes to Photon (`photon.komoot.io`), a free
+  OpenStreetMap search.
 - Current tide status and a draggable, zoomable tide chart with a "now" marker,
   a date picker, and a daily moon-phase row.
 - All times shown in the station's local zone.
 - Last location and station remembered in browser storage.
+- Tide gauge setup: opening a gauge's private link (`/#d=...`, its QR code) links it
+  to this browser and shows a panel that sends it a station and screens.
 
 Each of these has a decision record in [`docs/decisions/`](../docs/decisions/README.md).
 
 ## GraphQL usage
 
-Queries live in `src/context/`. The app reads:
+Queries live in `src/context/`. The app reads, and with the last one writes:
 
 - `stations(lat, lon, limit) { id name state region distance latitude longitude source capabilities timeZoneOffset }`
 - `tides(stationId, startDateTime, endDateTime) { localTime waterLevel nearestStation tideType timeZoneOffsetSeconds predictions { localTime timestamp height } extremes { localTime type timestamp height } }`
+- `deviceSettings(key) { version updatedAt screens intervalSeconds station { id name state } }`
+- `setDeviceSettings(secret, settings)` with the same fields
 
 The contract is [`backend/graph/schema.graphql`](../backend/graph/schema.graphql).
 There is no codegen, so check new fields against the schema by hand.
@@ -66,12 +73,12 @@ There is no codegen, so check new fields against the schema by hand.
 src/
 ├── apollo/       # Apollo Client setup
 ├── app/          # App Router entry (layout, page, providers)
-├── components/   # TideInfo, TideChart, Map, MoonRow, ...
+├── components/   # TideInfo, TideChart, Map, MoonRow, PlaceSearch, GaugePanel, ...
 ├── config/       # environment (NEXT_PUBLIC_API_URL)
-├── context/      # TideContext, StationContext: queries and state
-├── hooks/        # useTideDays, useChartPan, useElementWidth
+├── context/      # TideContext, StationContext, deviceSettings: queries and state
+├── hooks/        # useTideDays, useChartPan, useElementWidth, useGaugeLinks
 ├── types/        # TypeScript types
-└── utils/        # chart math, dates, moon, storage
+└── utils/        # chart math, dates, moon, storage, gauge links, place search
 ```
 
 Tests sit in `__tests__/` next to the code they cover.
