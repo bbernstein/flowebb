@@ -245,6 +245,59 @@ void test_giving_way_across_the_millis_wrap() {
     assertDueAfter(pace, start, 10000);
 }
 
+// Opening the gauge's page also gives way, at any time, not only when a check is due.
+void test_giving_way_never_shortens_a_longer_wait() {
+    CheckPace hourly;
+    TEST_ASSERT_TRUE(hourly.due(0, false));
+    hourly.ended(true, 0, 0);
+    TEST_ASSERT_TRUE(hourly.due(0, false));
+    hourly.ended(true, 0, 0);  // hourly from here
+    TEST_ASSERT_FALSE(hourly.due(MINUTE, false));
+    hourly.gaveWay(MINUTE);
+    TEST_ASSERT_FALSE(hourly.due(MINUTE + 10000, false));
+    assertDueAfter(hourly, 0, HOUR);
+
+    CheckPace failing;
+    TEST_ASSERT_TRUE(failing.due(0, false));
+    failing.ended(false, 0, 0);
+    TEST_ASSERT_FALSE(failing.due(1000, false));
+    failing.gaveWay(1000);
+    TEST_ASSERT_FALSE(failing.due(11000, false));
+    assertDueAfter(failing, 0, MINUTE);
+    failing.ended(false, MINUTE, 0);
+    assertDueAfter(failing, MINUTE, 2 * MINUTE);  // the second failure
+}
+
+void test_giving_way_near_the_end_of_a_wait_adds_at_most_10_s() {
+    CheckPace pace;
+    TEST_ASSERT_TRUE(pace.due(0, false));
+    pace.ended(false, 0, 0);
+    TEST_ASSERT_FALSE(pace.due(MINUTE - 1000, false));
+    pace.gaveWay(MINUTE - 1000);
+    assertDueAfter(pace, MINUTE - 1000, 10000);
+}
+
+// A page opened again and again can't put checks off for good.
+void test_giving_way_over_and_over_holds_a_check_for_a_minute_at_most() {
+    for (uint32_t every : {20u, 3000u, 9999u}) {
+        for (uint32_t start : {0u, UINT32_MAX - 30000}) {
+            CheckPace pace;
+            uint32_t waited = 0;
+            pace.gaveWay(start);
+            while (!pace.due(start + waited, true)) {
+                TEST_ASSERT_TRUE(waited < MINUTE);
+                waited += every;
+                pace.gaveWay(start + waited);
+            }
+            TEST_ASSERT_TRUE(waited > 40000);
+            // The next check can be held again.
+            pace.ended(true, start + waited, 0);
+            pace.gaveWay(start + waited);
+            assertDueAfter(pace, start + waited, 10000, true);
+        }
+    }
+}
+
 int main() {
     UNITY_BEGIN();
     RUN_TEST(test_due_at_once_after_power_up);
@@ -263,5 +316,8 @@ int main() {
     RUN_TEST(test_due_after_a_long_time_without_asking);
     RUN_TEST(test_giving_way_waits_10_s_and_changes_nothing_else);
     RUN_TEST(test_giving_way_across_the_millis_wrap);
+    RUN_TEST(test_giving_way_never_shortens_a_longer_wait);
+    RUN_TEST(test_giving_way_near_the_end_of_a_wait_adds_at_most_10_s);
+    RUN_TEST(test_giving_way_over_and_over_holds_a_check_for_a_minute_at_most);
     return UNITY_END();
 }

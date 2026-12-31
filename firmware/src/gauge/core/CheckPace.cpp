@@ -35,6 +35,9 @@ void CheckPace::ended(bool answered, uint32_t nowMs, uint32_t random) {
 }
 
 void CheckPace::gaveWay(uint32_t nowMs) {
+    if (!waitingTurn) sinceFirstGaveWay.restart(nowMs);
+    sinceFirstGaveWay.update(nowMs);
+    if (sinceFirstGaveWay.ms() > GAVE_WAY_MAX_MS - GAVE_WAY_MS) return;
     sinceGaveWay.restart(nowMs);
     waitingTurn = true;
 }

@@ -382,7 +382,7 @@ async function makeNewLink() {
   try {
     const reply = await request('POST', '/api/link/new');
     if (reply.status !== 200) throw new Error(refusal(reply));
-    setMsg(el.linkMsg, 'Done. To see the new code, unplug the gauge and plug it back in.');
+    setMsg(el.linkMsg, 'Done. To see the new code, unplug the gauge and plug it back in. After scanning it, remove the old gauge from the website.');
   } catch (e) {
     setMsg(el.linkMsg, e.message, true);
   } finally {

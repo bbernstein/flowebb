@@ -212,7 +212,8 @@ settings:
 - every 5 seconds while it says "Choose your station", for the first 10 minutes.
 
 After failures it waits 1 minute, then longer, up to 15 minutes. If the station list
-is loading it tries again 10 seconds later. It keeps its settings when FlowEbb can't
+is loading it tries again 10 seconds later, and opening the gauge's own page holds
+off new checks for 10 seconds, so that the station list can load. It keeps its settings when FlowEbb can't
 be reached.
 
 The gauge applies each setting sent from the website once. A change on its own page
@@ -232,6 +233,10 @@ password. The gauge never prints or serves the link; only its own screen shows
 it. "Make a new private link" on the settings page replaces it and cuts off every
 phone and browser linked before; unplug the gauge and plug it back in to see the
 new code. Resetting Wi-Fi keeps the link.
+
+After making a new link, scan the new code and remove the old gauge from the
+website. The website can't tell that the old entry is dead: sending to it says
+"Sent", but no gauge reads it.
 
 If the link can't be saved in flash, the QR code opens the settings page instead,
 and the gauge tries again at the next power-up.

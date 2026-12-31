@@ -197,6 +197,7 @@ void begin(Hooks h) {
     server.on("/", HTTP_GET, []() {
         server.sendHeader("X-Frame-Options", "DENY");
         server.send_P(200, "text/html; charset=utf-8", PAGE_HTML);
+        hooks.pageSent();
     });
     server.on("/search.mjs", HTTP_GET, []() { server.send_P(200, "text/javascript", SEARCH_MJS); });
     server.on("/api/settings", HTTP_GET, sendSettings);

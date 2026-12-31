@@ -160,6 +160,8 @@ static void startSettingsServer() {
     hooks.tideStatus = []() { return tideStatus(tides, tideTried, time(nullptr)); };
     hooks.forget = forgetWifi;
     hooks.newLink = makeNewLink;
+    // So that the station list doesn't have to wait for a check that starts now.
+    hooks.pageSent = []() { checkPace.gaveWay(millis()); };
     SettingsServer::begin(hooks);
 }
 
