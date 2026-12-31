@@ -10,7 +10,22 @@ import (
 
 	generated1 "github.com/bbernstein/flowebb/backend/graph/generated"
 	"github.com/bbernstein/flowebb/backend/graph/model"
+	"github.com/bbernstein/flowebb/backend/internal/device"
 )
+
+// SetDeviceSettings is the resolver for the setDeviceSettings field.
+func (r *mutationResolver) SetDeviceSettings(ctx context.Context, secret string, settings model.DeviceSettingsInput) (*model.DeviceSettings, error) {
+	if r.Devices == nil {
+		return nil, device.ErrUnavailable
+	}
+
+	saved, err := r.Devices.Set(ctx, secret, settings.StationID, settings.Screens, settings.IntervalSeconds)
+	if err != nil {
+		return nil, err
+	}
+
+	return r.deviceSettingsModel(saved), nil
+}
 
 // Stations is the resolver for the stations field.
 func (r *queryResolver) Stations(ctx context.Context, lat *float64, lon *float64, limit *int) ([]*model.Station, error) {
@@ -118,7 +133,25 @@ func (r *queryResolver) Tides(ctx context.Context, stationID string, startDateTi
 	}, nil
 }
 
+// DeviceSettings is the resolver for the deviceSettings field.
+func (r *queryResolver) DeviceSettings(ctx context.Context, key string) (*model.DeviceSettings, error) {
+	if r.Devices == nil {
+		return nil, device.ErrUnavailable
+	}
+
+	settings, err := r.Devices.Get(ctx, key)
+	if err != nil || settings == nil {
+		return nil, err
+	}
+
+	return r.deviceSettingsModel(settings), nil
+}
+
+// Mutation returns generated1.MutationResolver implementation.
+func (r *Resolver) Mutation() generated1.MutationResolver { return &mutationResolver{r} }
+
 // Query returns generated1.QueryResolver implementation.
 func (r *Resolver) Query() generated1.QueryResolver { return &queryResolver{r} }
 
+type mutationResolver struct{ *Resolver }
 type queryResolver struct{ *Resolver }

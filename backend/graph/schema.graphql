@@ -3,6 +3,34 @@ directive @goModel(model: String) on OBJECT
 type Query @goModel(model: "github.com/bbernstein/flowebb/backend/graph.Resolver") {
     stations(lat: Float, lon: Float, limit: Int): [Station!]!
     tides(stationId: ID!, startDateTime: String!, endDateTime: String!): TideData!
+    deviceSettings(key: String!): DeviceSettings      # null if none are stored
+}
+
+type Mutation {
+    setDeviceSettings(secret: String!, settings: DeviceSettingsInput!): DeviceSettings!
+}
+
+input DeviceSettingsInput {
+    stationId: ID!
+    screens: [String!]!
+    intervalSeconds: Int!
+}
+
+type DeviceSettings {
+    version: String!          # new random value on every save
+    updatedAt: String!        # UTC, RFC 3339
+    station: DeviceStation!
+    screens: [String!]!
+    intervalSeconds: Int!
+}
+
+type DeviceStation {
+    id: ID!
+    name: String!
+    state: String!            # "" if none
+    latitude: Float!
+    longitude: Float!
+    timeZoneOffset: Int!      # in effect now
 }
 
 type Station {

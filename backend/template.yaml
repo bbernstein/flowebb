@@ -33,6 +33,7 @@ Globals:
         CACHE_STATION_LIST_TTL_DAYS: "1"
         CACHE_ENABLE_LRU: "true"
         CACHE_ENABLE_DYNAMO: "true"
+        DEVICE_SETTINGS_TABLE: "device-settings"
   Api:
     Cors:
       AllowMethods: "'*'"
