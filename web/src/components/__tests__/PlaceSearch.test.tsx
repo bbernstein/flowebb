@@ -48,6 +48,20 @@ describe('PlaceSearch', () => {
             .toHaveAttribute('href', 'https://www.openstreetmap.org/copyright');
     });
 
+    it('suggests adding the state', () => {
+        expect(box()).toHaveAttribute('placeholder', 'e.g. Chatham, MA');
+    });
+
+    it.each([
+        [[CHATHAM, LONDON], '2 places found'],
+        [[CHATHAM], '1 place found'],
+    ])('tells screen readers how many places there are', async (places, count) => {
+        search.mockResolvedValue(places);
+        await type('Chatham{Enter}');
+        await result('Chatham, Massachusetts');
+        expect(screen.getByRole('status')).toHaveTextContent(count);
+    });
+
     it('sends nothing while typing', async () => {
         await type('Chatham');
         expect(search).not.toHaveBeenCalled();

@@ -34,7 +34,7 @@ describe('searchPlaces', () => {
         await searchPlaces("  St. John's & Bay ");
         expect(fetchMock).toHaveBeenCalledTimes(1);
         expect(fetchMock.mock.calls[0][0])
-            .toBe("https://photon.komoot.io/api/?limit=5&lang=en&q=St.%20John's%20%26%20Bay");
+            .toBe("https://photon.komoot.io/api/?limit=20&lang=en&q=St.%20John's%20%26%20Bay");
     });
 
     it('reads longitude first', async () => {
@@ -69,8 +69,31 @@ describe('searchPlaces', () => {
     });
 
     it('never returns more than five', async () => {
-        answer({ features: Array(9).fill(CHATHAM) });
-        expect(await searchPlaces('x')).toHaveLength(5);
+        answer({ features: Array.from({ length: 9 }, (_, i) => feature([-70, i], { name: `Place ${i}` })) });
+        expect((await searchPlaces('x')).map(({ lat }) => lat)).toEqual([0, 1, 2, 3, 4]);
+    });
+
+    it('lists each label once, keeping the first', async () => {
+        answer({
+            features: [
+                feature([-64.7, 18.3], { name: 'Saint John', countrycode: 'US' }),
+                feature([-64.8, 18.4], { name: 'Saint John', countrycode: 'US' }),
+                CHATHAM,
+            ],
+        });
+        expect((await searchPlaces('x')).map(({ lat }) => lat)).toEqual([18.3, 41.68]);
+    });
+
+    it('lists US places first, even ones far down, and otherwise keeps the order', async () => {
+        const at = (name: string, countrycode?: unknown) => feature([-70, 41], { name, countrycode });
+        answer({
+            features: [
+                at('Kent', 'GB'), at('Georgia', 'US'), at('None'), at('Odd', ['US']),
+                at('Ontario', 'CA'), at('Lower', 'us'), at('Carolina', 'US'), at('Massachusetts', 'US'),
+            ],
+        });
+        expect((await searchPlaces('x')).map(({ label }) => label))
+            .toEqual(['Georgia', 'Carolina', 'Massachusetts', 'Kent', 'None']);
     });
 
     it('sends nothing for blank text', async () => {

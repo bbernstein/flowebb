@@ -42,6 +42,16 @@ const INTERVALS = [
 // What a gauge does before anything is sent to it.
 const DEFAULT_SCREENS = SCREENS.map((screen) => screen.id);
 const DEFAULT_INTERVAL = 30;
+const SAVE_WAIT_MS = 30_000;
+
+/** Resolves when `save` ends, or after 30 seconds if it hasn't by then. */
+async function waitForSave(save: Promise<unknown>) {
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    await Promise.race([save, new Promise((resolve) => {
+        timer = setTimeout(resolve, SAVE_WAIT_MS);
+    })]);
+    clearTimeout(timer);
+}
 
 const stationText = ({ name, state }: { name: string; state: string | null }) =>
     state ? `${name}, ${state}` : name;
@@ -139,7 +149,8 @@ function GaugeSettings({ secret, picked, onClearPick, saves, panel }: GaugeSetti
             setLoading('loading');
             try {
                 // Otherwise the answer could be what this save is replacing.
-                await saves.current?.get(secret);
+                const save = saves.current?.get(secret);
+                if (save) await waitForSave(save);
                 if (cancelled) return;
                 const key = await deviceKey(secret);
                 // Rejects on GraphQL errors, so a null here means that nothing is stored.
@@ -215,7 +226,10 @@ function GaugeSettings({ secret, picked, onClearPick, saves, panel }: GaugeSetti
             variables: { secret, settings: { stationId: station.id, screens, intervalSeconds } },
         });
         // Only its end matters to a load that waits for it.
-        const ended = save.catch(() => {}).then(() => saves.current?.delete(secret));
+        const ended = save.catch(() => {}).then(() => {
+            // A newer save may have started, if a load gave up waiting for this one.
+            if (saves.current?.get(secret) === ended) saves.current.delete(secret);
+        });
         saves.current?.set(secret, ended);
         try {
             const { data } = await save;
@@ -225,7 +239,8 @@ function GaugeSettings({ secret, picked, onClearPick, saves, panel }: GaugeSetti
             setSending('sent');
             if (latestPick.current?.id === picked?.id) onClearPick();
         } catch {
-            if (mounted.current) setSending('failed');
+            // The failure is not about a station picked since then.
+            if (mounted.current) setSending(latestPick.current?.id === picked?.id ? 'failed' : 'idle');
         }
     };
 

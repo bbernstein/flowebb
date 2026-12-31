@@ -291,6 +291,16 @@ describe('GaugePanel', () => {
             expect(screen.queryByText("Couldn't send. Try again.")).not.toBeInTheDocument();
         });
 
+        it('does not blame a newer pick for a send that failed', async () => {
+            const { update } = setup([stored(boston), { ...failing, delay: 20 }], { picked: CHATHAM });
+            await screen.findByText(/^Last sent/);
+            fireEvent.click(sendButton());
+            update({ picked: SEATTLE });
+            await waitFor(() => expect(sendButton()).toBeEnabled());
+            expect(screen.queryByText("Couldn't send. Try again.")).not.toBeInTheDocument();
+            expect(screen.getByText('Station to send: Seattle, WA')).toBeInTheDocument();
+        });
+
         it('counts the same station picked again during a send as sent', async () => {
             const { update, props } = setup([stored(boston), saving(jest.fn(), chatham, 20)], { picked: CHATHAM });
             await screen.findByText(/^Last sent/);
@@ -332,6 +342,36 @@ describe('GaugePanel', () => {
 
             expect(await screen.findByText(/^Last sent: Chatham/)).toBeInTheDocument();
             expect(screen.getByText('Station to send: Chatham, MA')).toBeInTheDocument();
+        });
+
+        it('stops waiting for a save after 30 seconds', async () => {
+            const query = jest.fn(() => ({ data: { deviceSettings: typed(boston) } }));
+            const { update } = setup([
+                { ...stored(null), result: query, maxUsageCount: 5 },
+                saving(jest.fn(), chatham, 10 * 60_000),
+                stored(null, await keyOf(OFFICE.secret)),
+            ], { links: linksFor(both), picked: CHATHAM });
+            await screen.findByText(/^Last sent/);
+            const realTimeout = setTimeout;
+            jest.useFakeTimers();
+            try {
+                // Hashing in deviceKey takes real time.
+                const pass = (ms: number) => act(async () => {
+                    await jest.advanceTimersByTimeAsync(ms);
+                    await new Promise((resolve) => realTimeout(resolve, 30));
+                    await jest.advanceTimersByTimeAsync(5);
+                });
+                fireEvent.click(sendButton());
+                update({ links: linksFor(both, OFFICE), picked: null });
+                update({ links: linksFor(both, KITCHEN) });
+                await pass(29_000);
+                expect(query).toHaveBeenCalledTimes(1);
+                await pass(1_100);
+                expect(query).toHaveBeenCalledTimes(2);
+                expect(screen.getByText(/^Last sent: Boston/)).toBeInTheDocument();
+            } finally {
+                jest.useRealTimers();
+            }
         });
 
         it('loads what is stored if the save failed', async () => {

@@ -14,6 +14,7 @@ import PlaceSearch from "@/components/PlaceSearch";
 import { useStationContext } from "@/context/StationContext";
 import { useGaugeLinks } from "@/hooks/useGaugeLinks";
 import { DEFAULT_LOCATION, GEOLOCATION_FALLBACK_MS } from "@/utils/initialLocation";
+import type { Place } from "@/utils/placeSearch";
 import { Station } from "@/types";
 
 const TideInfoContainer = styled(Box)(({}) => ({
@@ -87,8 +88,12 @@ export default function Home() {
     const clearPick = useCallback(() => setPickedStation(null), []);
     const gaugeSecret = gaugeLinks.selected?.secret;
     const currentGauge = useRef(gaugeSecret);
+    // The gauge the latest pick is for: the one selected when it was made or, if
+    // there was none, the first one linked after that.
+    const pickGauge = useRef(gaugeSecret);
     useEffect(() => {
         currentGauge.current = gaugeSecret;
+        pickGauge.current ??= gaugeSecret;
     }, [gaugeSecret]);
 
     // Set once the visitor picks a location themselves, so a late geolocation
@@ -97,6 +102,8 @@ export default function Home() {
     // Raised by every pick, so that an answer for an older one can be ignored.
     const latestPick = useRef(0);
     const endLatestPick = useRef(() => {});
+    // Whether something else was picked after the last place chosen in PlaceSearch.
+    const [placeReplaced, setPlaceReplaced] = useState(false);
 
     useEffect(() => {
         let cancelled = false;
@@ -191,22 +198,21 @@ export default function Home() {
         // fetchStations is memoized in StationProvider (issue #4), so this runs once on mount.
     }, [fetchStations]);
 
-    // Call as soon as the visitor picks something. It notes which gauge was
-    // selected then, and takes over from any pick still being looked up.
+    // Call as soon as the visitor picks something. It notes which gauge is
+    // selected, and takes over from any pick still being looked up.
     const startPick = () => {
         const pick = ++latestPick.current;
-        const forGauge = currentGauge.current;
+        pickGauge.current = currentGauge.current;
         endLatestPick.current();
         const replaced = new Promise<null>((resolve) => {
             endLatestPick.current = () => resolve(null);
         });
         setLocationLoading(false);
+        setPlaceReplaced(true);
         return {
             isLatest: () => pick === latestPick.current,
             /** Resolves once a newer pick takes over. */
             replaced,
-            // A pick made without a gauge counts for the first one linked.
-            isForCurrentGauge: () => forGauge === undefined || forGauge === currentGauge.current,
         };
     };
 
@@ -228,7 +234,7 @@ export default function Home() {
             setSelectedStationId(nearest?.id ?? null);
             setDisplayStationId(nearest?.id ?? null);
             if (nearest) saveStation(nearest);
-            if (pick.isForCurrentGauge()) setPickedStation(nearest);
+            if (pickGauge.current === currentGauge.current) setPickedStation(nearest);
             return nearest;
         } catch (error) {
             if (!pick.isLatest()) return null;
@@ -240,6 +246,12 @@ export default function Home() {
 
     const handleMapClick = (lat: number, lon: number) => {
         void pickNearest(lat, lon);
+    };
+
+    const handlePlaceChoice = ({ lat, lon }: Place) => {
+        const pick = startPick();
+        setPlaceReplaced(false);
+        return pickNearest(lat, lon, pick);
     };
 
     const getLocationAndStations = () => {
@@ -351,7 +363,7 @@ export default function Home() {
                                     />
                                 </Stack>
 
-                                <PlaceSearch onChoose={ ({ lat, lon }) => pickNearest(lat, lon) }/>
+                                <PlaceSearch onChoose={ handlePlaceChoice } isReplaced={ placeReplaced }/>
 
                                 { !loading && location && (
                                     <MapContainer>

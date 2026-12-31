@@ -21,7 +21,19 @@ import type { Station } from '@/types';
 interface PlaceSearchProps {
     /** Resolves to the station now selected, or null. */
     onChoose: (place: Place) => Promise<Station | null>;
+    /** True once something else was picked after the place chosen here. */
+    isReplaced?: boolean;
 }
+
+// Read out by screen readers, but not visible.
+const VISUALLY_HIDDEN = {
+    position: 'absolute',
+    width: '1px',
+    height: '1px',
+    overflow: 'hidden',
+    clipPath: 'inset(50%)',
+    whiteSpace: 'nowrap',
+} as const;
 
 type Shown =
     | { kind: 'nothing' | 'busy' | 'failed' }
@@ -29,7 +41,7 @@ type Shown =
     | { kind: 'nearest'; station: Station };
 
 /** Finds a town or place by name, and shows the station nearest to the one chosen. */
-export default function PlaceSearch({ onChoose }: PlaceSearchProps) {
+export default function PlaceSearch({ onChoose, isReplaced = false }: PlaceSearchProps) {
     const [text, setText] = useState('');
     const [shown, setShown] = useState<Shown>({ kind: 'nothing' });
     const status = useRef<HTMLDivElement>(null);
@@ -81,12 +93,17 @@ export default function PlaceSearch({ onChoose }: PlaceSearchProps) {
                 <TextField
                     id="place-search"
                     label="Search a town or place"
+                    placeholder="e.g. Chatham, MA"
                     size="small"
                     fullWidth
                     autoComplete="off"
                     value={text}
                     onChange={(event) => setText(event.target.value)}
-                    slotProps={{ htmlInput: { enterKeyHint: 'search' } }}
+                    slotProps={{
+                        htmlInput: { enterKeyHint: 'search' },
+                        // Otherwise the label covers the placeholder until the box has focus.
+                        inputLabel: { shrink: true },
+                    }}
                 />
                 <Button type="submit" variant="outlined" disabled={!text.trim()}>Search</Button>
             </Stack>
@@ -106,7 +123,12 @@ export default function PlaceSearch({ onChoose }: PlaceSearchProps) {
             >
                 {shown.kind === 'busy' && <CircularProgress size={20} aria-label="Searching" sx={{ display: 'block' }}/>}
                 {shown.kind === 'places' && places.length === 0 && <Typography>No places found.</Typography>}
-                {shown.kind === 'nearest' && (
+                {places.length > 0 && (
+                    <Box component="span" sx={VISUALLY_HIDDEN}>
+                        {`${places.length} ${places.length === 1 ? 'place' : 'places'} found`}
+                    </Box>
+                )}
+                {shown.kind === 'nearest' && !isReplaced && (
                     <Typography>
                         {`Nearest station: ${shown.station.name} (${formatDistance(shown.station.distance)} away)`}
                     </Typography>

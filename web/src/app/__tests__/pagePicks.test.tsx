@@ -241,6 +241,22 @@ describe("Home, when picks overlap", () => {
         expect(screen.getByText("Station to send: Ten, MA")).toBeInTheDocument();
     });
 
+    it("counts such a lookup only for the first gauge linked, not one switched to after it", async () => {
+        localStorage.clear();
+        await openPage();
+        await press("tap 10");
+        for (const secret of [KITCHEN.secret, "EBESExQVFhcYGRobHB0eHw"]) {
+            act(() => {
+                window.history.replaceState(null, "", `/#d=${ secret }`);
+                window.dispatchEvent(new Event("hashchange"));
+            });
+            await settle();
+        }
+        await answer(10, TEN);
+        expectShown(10, "10");
+        expect(screen.getByText("Pick a station on the map")).toBeInTheDocument();
+    });
+
     describe("with place search", () => {
         const NEAREST = "Nearest station: Ten (1.2 mi away)";
         const search = async () => {
@@ -263,6 +279,21 @@ describe("Home, when picks overlap", () => {
             expect(screen.getByText(NEAREST)).toBeInTheDocument();
             expect(screen.getByText("Station to send: Ten, MA")).toBeInTheDocument();
             expect(locationStorage.set).toHaveBeenCalledWith({ lat: 10, lon: -70 });
+        });
+
+        it.each(["tap 20", "pin Boston", /use my location/i])("stops showing the distance after %s", async (pick) => {
+            await openPage();
+            await search();
+            await press("Tenville");
+            await answer(10, [...TEN, station("11", "Boston")]);
+            expect(screen.getByText(NEAREST)).toBeInTheDocument();
+            await press(pick);
+            expect(screen.queryByText(NEAREST)).not.toBeInTheDocument();
+
+            await search();
+            await press("Tenville");
+            await answer(10, TEN);
+            expect(screen.getByText(NEAREST)).toBeInTheDocument();
         });
 
         it("gives way to a newer pick", async () => {
