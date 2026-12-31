@@ -26,35 +26,48 @@ int64_t newestFetchUpTo(const std::vector<WeekInfo>& have, int64_t now) {
     return newest;
 }
 
+// Weeks outside the range, such as ones stored under a wrong clock, don't count.
+static std::vector<WeekInfo> weeksInRange(const std::vector<WeekInfo>& have, int64_t now, int weeksAhead) {
+    const int32_t current = weekOf(now);
+    std::vector<WeekInfo> kept;
+    for (const WeekInfo& w : have) {
+        if (w.week >= current && w.week <= current + weeksAhead) kept.push_back(w);
+    }
+    return kept;
+}
+
+bool refreshDue(const std::vector<WeekInfo>& have, int64_t now, int weeksAhead) {
+    // Only complete weeks count here. An incomplete one is replaced on every
+    // retry, and would keep the refresh from ever coming due.
+    std::vector<WeekInfo> complete;
+    for (const WeekInfo& w : weeksInRange(have, now, weeksAhead)) {
+        if (w.complete) complete.push_back(w);
+    }
+    const int64_t newest = newestFetch(complete);
+    return newest > now || newest <= now - REFRESH_EVERY_S;
+}
+
 int32_t nextWeek(const std::vector<WeekInfo>& have, int64_t now, int weeksAhead, uint32_t failures) {
     const int32_t current = weekOf(now);
     const int32_t farthest = current + weeksAhead;
-    // Weeks outside the range, such as ones stored under a wrong clock, don't count.
-    std::vector<WeekInfo> kept;
-    for (const WeekInfo& w : have) {
-        if (w.week >= current && w.week <= farthest) kept.push_back(w);
-    }
+    std::vector<WeekInfo> kept = weeksInRange(have, now, weeksAhead);
 
     std::vector<int32_t> candidates;
+    const auto addIncomplete = [&kept, &candidates](int32_t first, int32_t last) {
+        for (int32_t week = first; week <= last; week++) {
+            const WeekInfo* w = findWeek(kept, week);
+            if (w && !w->complete) candidates.push_back(week);
+        }
+    };
     // The farthest week is left for the refresh turn: all gauges cross into a
     // new week at the same moment.
     for (int32_t week = current; week < farthest; week++) {
         if (!findWeek(kept, week)) candidates.push_back(week);
     }
     // The next week is retried even when it is the farthest, as it is without flash.
-    for (int32_t week = current; week < farthest || week <= current + 1; week++) {
-        const WeekInfo* w = findWeek(kept, week);
-        if (w && !w->complete) candidates.push_back(week);
-    }
+    addIncomplete(current, current + 1);
 
-    // Only complete weeks count here. An incomplete one is replaced on every
-    // retry, and would keep the refresh from ever coming due.
-    std::vector<WeekInfo> complete;
-    for (const WeekInfo& w : kept) {
-        if (w.complete) complete.push_back(w);
-    }
-    const int64_t newest = newestFetch(complete);
-    if (newest > now || newest <= now - REFRESH_EVERY_S) {
+    if (refreshDue(have, now, weeksAhead)) {
         if (!findWeek(kept, farthest)) candidates.push_back(farthest);
         // Oldest first. A time in the future can't be trusted, so it counts as
         // oldest. Of equally old weeks, the farther one goes first: it has
@@ -65,6 +78,9 @@ int32_t nextWeek(const std::vector<WeekInfo>& have, int64_t now, int weeksAhead,
             return fa != fb ? fa < fb : a.week > b.week;
         });
         for (const WeekInfo& w : kept) candidates.push_back(w.week);
+    } else {
+        // Only now, or weeks that never become complete would hold up the refresh.
+        addIncomplete(current + 2, farthest - 1);
     }
 
     if (candidates.empty()) return NO_WEEK;
@@ -76,6 +92,10 @@ bool shouldReplace(const WeekInfo* stored, bool newComplete) {
 }
 
 bool goodForPace(const WeekInfo* stored, bool newComplete) { return !stored || newComplete; }
+
+bool goodAfterSave(const std::vector<WeekInfo>& have, int32_t week, bool newComplete) {
+    return newComplete || findWeek(have, week);
+}
 
 bool showAgainDue(int64_t takenAt, int64_t now) {
     constexpr int64_t HOUR = 3600;

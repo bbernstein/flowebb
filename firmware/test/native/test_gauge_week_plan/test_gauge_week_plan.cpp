@@ -1,11 +1,14 @@
 #include <unity.h>
 
+#include <algorithm>
+#include <cstdio>
 #include <map>
 #include <set>
 #include <vector>
 
 #include "gauge/core/DownloadPace.h"
 #include "gauge/core/TideWeek.h"
+#include "gauge/core/WeekFiles.h"
 #include "gauge/core/WeekPlan.h"
 
 void setUp() {}
@@ -269,6 +272,35 @@ void test_anything_replaces_a_missing_or_incomplete_week() {
     TEST_ASSERT_TRUE(shouldReplace(&patchy, false));
 }
 
+void test_a_week_with_gaps_that_was_not_kept_slows_the_downloads() {
+    const std::vector<WeekInfo> have = {{CUR, NOW, false}};
+    TEST_ASSERT_TRUE(goodAfterSave(have, CUR, false));
+    TEST_ASSERT_FALSE(goodAfterSave(have, CUR + 9, false));
+    TEST_ASSERT_TRUE(goodAfterSave(have, CUR + 9, true));
+}
+
+void test_incomplete_weeks_further_out_give_way_to_a_due_refresh() {
+    std::vector<WeekInfo> have = full(NOW - REFRESH_EVERY_S);
+    at(have, CUR).complete = false;
+    at(have, CUR + 2) = {CUR + 2, NOW, false};
+    at(have, CUR + 9).fetchedAt = NOW - 30 * 86400;
+    drop(have, CUR + 30);
+    drop(have, FAR_WEEK);
+    const int32_t order[] = {CUR + 30, CUR, FAR_WEEK, CUR + 9, FAR_WEEK - 1};
+    for (uint32_t i = 0; i < 5; i++) TEST_ASSERT_EQUAL_INT32(order[i], next(have, i));
+}
+
+void test_a_refresh_is_due_12_hours_after_the_newest_complete_week() {
+    std::vector<WeekInfo> have = full(NOW - REFRESH_EVERY_S);
+    TEST_ASSERT_TRUE(refreshDue(have, NOW, WEEKS_AHEAD));
+    TEST_ASSERT_FALSE(refreshDue(have, NOW - 1, WEEKS_AHEAD));
+    at(have, CUR + 9) = {CUR + 9, NOW, false};
+    TEST_ASSERT_TRUE(refreshDue(have, NOW, WEEKS_AHEAD));
+    at(have, CUR + 9).complete = true;
+    TEST_ASSERT_FALSE(refreshDue(have, NOW, WEEKS_AHEAD));
+    TEST_ASSERT_TRUE(refreshDue(have, NOW, 1));  // that week isn't in range then
+}
+
 void test_only_gaps_in_a_stored_week_slow_the_downloads() {
     const WeekInfo complete = {CUR, NOW, true}, patchy = {CUR, NOW, false};
     TEST_ASSERT_TRUE(goodForPace(nullptr, true));
@@ -287,11 +319,18 @@ struct Gauge {
     static constexpr uint32_t ANSWER_MS = 3000;
     std::vector<WeekInfo> have;
     DownloadPace pace;
+    FlashState flash;
+    bool farWritesFail = false;  // nothing but the current and next week is kept
     uint64_t ms = 0;
     uint32_t random = 1;
     int requests = 0;
-    std::map<int32_t, int> asked;  // times, by week
+    std::map<int32_t, int> asked;           // times, by week
+    std::map<int32_t, int64_t> lastAsked;
+    std::map<int32_t, int64_t> firstStored;
+    int64_t longestUnasked = 0;  // between two requests for one week
+    int64_t oldestCopy = 0;      // age of the oldest complete week that can be fetched again
 
+    Gauge() { flash.mounted(true); }
     int64_t now() const { return NOW + (int64_t)(ms / 1000); }
 
     int completeWeeks() const {
@@ -300,25 +339,89 @@ struct Gauge {
         return n;
     }
 
-    void run(int64_t seconds, bool completeAnswers) {
+    // Forgets what was measured so far, not what is stored.
+    void measureFromHere() {
+        requests = 0;
+        asked.clear();
+        longestUnasked = oldestCopy = 0;
+    }
+
+    void save(const WeekInfo& week) {
+        const bool near = week.week <= weekOf(now()) + 1;
+        flash.wrote(near || !farWritesFail);
+        if (!near && farWritesFail) return;
+        drop(have, week.week);
+        have.push_back(week);
+        firstStored.insert({week.week, now()});
+        while (findWeek(have, weekOf(now()) - 1)) drop(have, weekOf(now()) - 1);
+    }
+
+    // `completes` tells whether the answer for a week is complete at this time.
+    template <typename F>
+    void runWith(int64_t seconds, F completes) {
         const uint64_t end = ms + (uint64_t)seconds * 1000;
         for (; ms < end; ms += 1000) {
             if (!pace.ready((uint32_t)ms)) continue;
-            const int32_t week = nextWeek(have, now(), WEEKS_AHEAD, pace.failures());
-            if (week == NO_WEEK) continue;
+            const int ahead = flash.weeksAhead();
+            const int32_t week = nextWeek(have, now(), ahead, pace.pick(refreshDue(have, now(), ahead)));
+            for (const WeekInfo& w : have) {
+                if (w.complete && w.week >= weekOf(now()) && completes(w.week)) {
+                    oldestCopy = std::max(oldestCopy, now() - w.fetchedAt);
+                }
+            }
+            if (week == NO_WEEK) {
+                ms += 59000;
+                continue;
+            }
             requests++;
             asked[week]++;
+            if (lastAsked.count(week)) longestUnasked = std::max(longestUnasked, now() - lastAsked[week]);
+            lastAsked[week] = now();
             ms += ANSWER_MS;
+            const bool complete = completes(week);
             const WeekInfo* stored = findWeek(have, week);
+            const bool good = goodForPace(stored, complete);
+            if (shouldReplace(stored, complete)) save({week, now(), complete});
             random = random * 1664525u + 1013904223u;
-            pace.ended(goodForPace(stored, completeAnswers), (uint32_t)ms, random >> 8);
-            if (!shouldReplace(stored, completeAnswers)) continue;
-            drop(have, week);
-            have.push_back({week, now(), completeAnswers});
-            while (findWeek(have, weekOf(now()) - 1)) drop(have, weekOf(now()) - 1);
+            pace.ended(good && goodAfterSave(have, week, complete), (uint32_t)ms, random >> 8);
         }
     }
+
+    void run(int64_t seconds, bool completeAnswers) {
+        runWith(seconds, [completeAnswers](int32_t) { return completeAnswers; });
+    }
+
+    // How long the farthest week waited to be stored, at worst, once it was one.
+    int64_t longestFarthestWait() const {
+        int64_t longest = 0;
+        for (int32_t w = FAR_WEEK + 1; w <= weekOf(now()) + WEEKS_AHEAD; w++) {
+            const auto at = firstStored.find(w);
+            const int64_t until = at == firstStored.end() ? now() : at->second;
+            longest = std::max(longest, until - (w - WEEKS_AHEAD) * WEEK_S);
+        }
+        return longest;
+    }
 };
+
+void report(const char* what, const Gauge& gauge, int days) {
+    char line[160];
+    snprintf(line, sizeof line, "%s: oldest copy %.1f d, farthest waited %.1f h, week unasked %.1f d, %.1f requests a day",
+             what, gauge.oldestCopy / 86400.0, gauge.longestFarthestWait() / 3600.0, gauge.longestUnasked / 86400.0,
+             (double)gauge.requests / days);
+    TEST_MESSAGE(line);
+}
+
+// Long enough for each week to be refreshed several times.
+template <typename F>
+void assertStillRefreshed(const char* what, F completes) {
+    Gauge gauge;
+    const int days = 180;
+    gauge.runWith(days * 86400, [&](int32_t week) { return completes(week, weekOf(gauge.now())); });
+    report(what, gauge, days);
+    TEST_ASSERT_LESS_OR_EQUAL_INT64(36 * 3600, gauge.longestFarthestWait());
+    TEST_ASSERT_LESS_OR_EQUAL_INT64(35 * 86400, gauge.oldestCopy);
+    TEST_ASSERT_LESS_OR_EQUAL_INT(50 * days, gauge.requests);
+}
 
 }  // namespace
 
@@ -354,6 +457,44 @@ void test_a_station_that_is_never_complete_is_not_asked_too_often() {
     char line[80];
     snprintf(line, sizeof line, "%.1f requests a day", (double)gauge.requests / days);
     TEST_MESSAGE(line);
+}
+
+void test_a_far_week_that_is_never_complete_does_not_stop_the_refresh() {
+    assertStillRefreshed("one far week", [](int32_t week, int32_t) { return week != CUR + 40; });
+}
+
+void test_a_current_week_that_is_never_complete_does_not_stop_the_refresh() {
+    assertStillRefreshed("current week", [](int32_t week, int32_t current) { return week != current; });
+}
+
+void test_every_fifth_week_never_complete_does_not_stop_the_refresh() {
+    assertStillRefreshed("every 5th week", [](int32_t week, int32_t) { return week % 5 != 0; });
+}
+
+void test_a_station_that_is_never_complete_still_asks_for_every_week() {
+    Gauge gauge;
+    gauge.run(86400, false);
+    gauge.measureFromHere();
+    const int days = 90;
+    gauge.run(days * 86400, false);
+    report("never complete", gauge, days);
+    TEST_ASSERT_LESS_OR_EQUAL_INT(40 * days, gauge.requests);
+    TEST_ASSERT_LESS_OR_EQUAL_INT64(48 * 3600, gauge.longestFarthestWait());
+    TEST_ASSERT_LESS_OR_EQUAL_INT64(14 * 86400, gauge.longestUnasked);
+    for (int32_t w = weekOf(gauge.now()); w < weekOf(gauge.now()) + WEEKS_AHEAD; w++) {
+        TEST_ASSERT_LESS_OR_EQUAL_INT64(14 * 86400, gauge.now() - gauge.lastAsked[w]);
+    }
+}
+
+// Far weeks can't be written, but near ones can: each near one brings back the
+// weeks ahead, and the first far one is then missing again.
+void test_incomplete_weeks_that_cannot_be_kept_are_not_asked_for_in_a_loop() {
+    Gauge gauge;
+    gauge.farWritesFail = true;
+    const int days = 7;
+    gauge.run(days * 86400, false);
+    report("far writes fail", gauge, days);
+    TEST_ASSERT_LESS_OR_EQUAL_INT(50 * days, gauge.requests);
 }
 
 namespace {
@@ -457,6 +598,14 @@ int main() {
     RUN_TEST(test_gaps_in_every_answer_do_not_slow_the_first_fill);
     RUN_TEST(test_an_incomplete_fill_is_repaired_within_hours);
     RUN_TEST(test_a_station_that_is_never_complete_is_not_asked_too_often);
+    RUN_TEST(test_a_far_week_that_is_never_complete_does_not_stop_the_refresh);
+    RUN_TEST(test_a_current_week_that_is_never_complete_does_not_stop_the_refresh);
+    RUN_TEST(test_every_fifth_week_never_complete_does_not_stop_the_refresh);
+    RUN_TEST(test_a_station_that_is_never_complete_still_asks_for_every_week);
+    RUN_TEST(test_incomplete_weeks_that_cannot_be_kept_are_not_asked_for_in_a_loop);
+    RUN_TEST(test_a_week_with_gaps_that_was_not_kept_slows_the_downloads);
+    RUN_TEST(test_incomplete_weeks_further_out_give_way_to_a_due_refresh);
+    RUN_TEST(test_a_refresh_is_due_12_hours_after_the_newest_complete_week);
     RUN_TEST(test_holds_the_weeks_from_13_hours_ago_to_49_hours_ahead);
     RUN_TEST(test_without_flash_the_next_week_is_always_held);
     RUN_TEST(test_an_unset_clock_holds_no_real_week);

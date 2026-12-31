@@ -134,17 +134,21 @@ static void finishDownload(int64_t now) {
     // The station can change during a download. Then the answer is no use, and
     // says nothing about the new station.
     const bool wanted = answer.stationId == settings.station.id;
+    if (!wanted) {
+        downloadPace.ended(true, millis(), esp_random());
+        return;
+    }
+
     const bool ok = answer.result == ParseResult::Ok;
     const bool complete = ok && answer.data.complete();
-    const WeekInfo* stored = findWeek(TideStore::weeks(), answer.week);  // only good until save()
-    downloadPace.ended(!wanted || (ok && goodForPace(stored, complete)), millis(), esp_random());
-    if (!wanted) return;
-
+    const WeekInfo* stored = findWeek(TideStore::weeks(), answer.week);  // only valid until save()
+    const bool good = ok && goodForPace(stored, complete);
     if (ok && shouldReplace(stored, complete)) {
         // Can fail to reach flash, but then it is still kept in memory.
         TideStore::save(answer.data, now);
         takeTides(now);
     }
+    downloadPace.ended(good && goodAfterSave(TideStore::weeks(), answer.week, complete), millis(), esp_random());
     tideTried = true;
     redrawNow = true;
 }
@@ -162,7 +166,9 @@ static bool startFetcher() {
 static void startDownload(int64_t now) {
     if (!WifiSetup::online() || !clockSet(now) || !settings.hasStation()) return;
     if (TideFetcher::busy() || !downloadPace.ready(millis())) return;
-    const int32_t week = nextWeek(TideStore::weeks(), now, TideStore::weeksAhead(), downloadPace.failures());
+    const int ahead = TideStore::weeksAhead();
+    const uint32_t pick = downloadPace.pick(refreshDue(TideStore::weeks(), now, ahead));
+    const int32_t week = nextWeek(TideStore::weeks(), now, ahead, pick);
     if (week == NO_WEEK) return;
     if (!startFetcher()) {
         downloadPace.ended(false, millis(), esp_random());

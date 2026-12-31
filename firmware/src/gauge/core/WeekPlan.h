@@ -17,8 +17,11 @@ struct WeekInfo {
 
 // The week to download at `now`, or NO_WEEK. weeksAhead is WEEKS_AHEAD, or 1
 // when flash can't be used. Each failure moves on to the next candidate, so one
-// week that always fails can't block the rest.
+// week that always fails can't block the rest: `failures` is DownloadPace::pick().
 int32_t nextWeek(const std::vector<WeekInfo>& have, int64_t now, int weeksAhead, uint32_t failures);
+// True when a week is due to be fetched again, though nothing is missing: 12 hours
+// after the newest complete one.
+bool refreshDue(const std::vector<WeekInfo>& have, int64_t now, int weeksAhead);
 int64_t newestFetch(const std::vector<WeekInfo>&);  // 0 if empty
 
 // For "how long since the last download". A time after `now` was stored under a
@@ -36,6 +39,9 @@ bool shouldReplace(const WeekInfo* stored, bool newComplete);
 // fill. One with gaps for a stored week doesn't, or it would be asked for again
 // at once. `stored` is what was there before, null if nothing.
 bool goodForPace(const WeekInfo* stored, bool newComplete);
+// Whether that still holds once the answer is saved. A week with gaps that could
+// not be kept is missing again, and would be asked for again at once.
+bool goodAfterSave(const std::vector<WeekInfo>& have, int32_t week, bool newComplete);
 
 // The time around now that is kept in memory for the screens.
 constexpr int64_t SHOW_BEFORE_S = 13 * 3600;

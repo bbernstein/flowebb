@@ -202,9 +202,9 @@ The gauge keeps this week and the next 57 in its flash. It downloads them one
 week at a time in the background, nearest first, while the screen and the page
 keep working. The 58th week follows 12 hours after the rest. After that it
 downloads one week every 12 hours, so all of them are replaced about once a
-month. A week that came with gaps is stored anyway and asked for again soon,
-except the farthest, which waits for its 12-hour turn. A power cut continues
-from the last whole week.
+month. A week that came with gaps is stored anyway and asked for again between
+those turns, except the farthest, which waits for its turn. A power cut
+continues from the last whole week.
 
 A passing flash error doesn't need a restart. After a failed write the gauge
 keeps this week and the next in memory, and tries flash again with every
