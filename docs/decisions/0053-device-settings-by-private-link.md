@@ -61,7 +61,7 @@ them. A random secret made by the gauge says which gauge is meant.
 ### Rate limit
 
 - API Gateway limits every route to 100 requests a second, with bursts of 200.
-  Saving needs no account, so this limits what abuse can cost. These are targets,
+  Saving needs no account, so this slows abuse. These are targets,
   not hard caps. They cover the whole API, so a flood could also slow the website.
 - Deleting the throttle block from Terraform does not lift the limits, because the
   provider ignores its absence. Set higher numbers instead, never 0.
@@ -78,6 +78,8 @@ them. A random secret made by the gauge says which gauge is meant.
 - A panel under the map appears only in a browser with a linked gauge. Picking a
   station never changes the gauge; only "Send to gauge" does. A station the site
   selected by itself is never offered for sending.
+- With several gauges and none chosen on this visit, the one linked last is
+  selected. After a new private link the older entry is the dead one.
 - If the last sent settings can't be loaded, the send controls stay hidden and the
   panel offers to try again. Otherwise someone could replace settings they haven't
   seen.
@@ -105,7 +107,9 @@ them. A random secret made by the gauge says which gauge is meant.
   A check that comes due during a download waits for it. One that is due goes before
   the next download, which waits for that one check.
 - If the station list has the connection, the check gives way and tries again after
-  10 s. That is neither a failure nor an answer.
+  10 s. That is neither a failure nor an answer. Opening the gauge's own page also
+  holds off new checks for 10 s, because the page then asks for the station list.
+  Opening it again and again holds a check for a minute at most.
 - It stops reading an answer at 4 KB.
 
 ### What the gauge does with an answer
@@ -117,7 +121,8 @@ them. A random secret made by the gauge says which gauge is meant.
   none are left it keeps its current ones.
 - If the settings can't be saved, it tries again later. If only the version can't be
   saved, it is remembered until a restart, so that hourly checks don't keep undoing
-  a change made on the gauge's own page.
+  a change made on the gauge's own page. After a restart those settings are applied
+  once more.
 - An answer for an old key is ignored, and a new link is checked at once.
 - **Two places to change settings:** the gauge applies any website setting it hasn't
   seen, even over a newer change made on its own page while it was offline.
@@ -141,6 +146,14 @@ their types; nothing existing changed.
 
 ## Consequences
 
+- After a new private link, the old entry stays on the website until someone removes
+  it. Sending to it still says "Sent", although no gauge reads it: the API can't
+  tell which links are in use.
+- The gauge doesn't check certificates, so someone on the network path could fake an
+  answer and change its station or screens. That is close to the existing rule that
+  anyone on the home Wi-Fi can change the gauge. They can't get the secret this way.
+- Anyone can save settings under made-up secrets. The rate limit slows such abuse but
+  doesn't cap its cost. A billing alarm would be a sensible follow-up.
 - FlowEbb stores a key, a station, screen choices and a time for each gauge someone
   sent settings to. API Gateway logs the internet address of every request, so every
   gauge with this firmware appears there about once an hour, linked or not.
@@ -165,6 +178,8 @@ None of the firmware part has been run on a board.
   hourly check.
 - The screen keeps moving during checks.
 - Free heap, and free stack of the download task, during a check.
+- Opening the gauge's own page while it says "Choose your station": the station list
+  loads although checks run every 5 s.
 - Internet off and on again.
 - A new link cuts off the old one, and survives a restart and a Wi-Fi reset.
 - What the gauge does when a flash write really fails.
