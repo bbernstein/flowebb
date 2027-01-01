@@ -34,8 +34,10 @@ plans and specs), with a pointer here.
   Pin 1 (1OE) to GND, pin 2 from GPIO5, pin 3 through 330 ohms to the strip's DIN,
   unused inputs to GND and unused enables to 5 V, 0.1 uF across pins 14 and 7.
 - **Light sensor:** a VEML7700 breakout on the board's I2C bus. The bus already
-  holds the board's QMI8658 motion sensor (0x6B) and the DS3231 clock (0x68,
-  [0052](0052-gauge-offline-season.md)); the VEML7700 is 0x10, so none clash.
+  holds the board's QMI8658 motion sensor (0x6B) and, when fitted, the
+  optional DS3231 clock (0x68, [0052](0052-gauge-offline-season.md)); the
+  VEML7700 is 0x10, so none clash. The sensor is optional in the same way: the
+  firmware checks for it at start-up and keeps a fixed brightness without it.
 - **Power:** one USB-C breakout with 5.1 kOhm CC resistors, so a USB-C brick
   and a C-to-C cable supply 5 V without any negotiation. VBUS goes through a 2 A resettable fuse to one
   5 V rail feeding the board's VSYS, the level shifter and the strip, with
