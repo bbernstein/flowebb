@@ -3,6 +3,9 @@
 Status: approved by the owner 2026-12-16. Firmware only: no backend,
 schema, web or infra change.
 
+**Amended 2027-01-01 by [0054](../../decisions/0054-gauge-led-column-hardware.md):**
+the future LED data pin was changed in place from GPIO16 to GPIO5 (H2.20).
+
 Design sources (owner's claude.ai pages):
 [build guide](https://claude.ai/artifact/Mr47YVBoS1BD778xEww6SA),
 [device mockups](https://claude.ai/artifact/EUhUo3a1GmjqAJDVb59Y4i) ("Tide gauge column").
@@ -34,8 +37,8 @@ moon, and the owner should be able to choose which tide station it follows.
 
 ## Non-goals
 
-- LED strip, light sensor, dimming, battery. The LED data pin planned in the
-  build guide (GPIO16) is left unused.
+- LED strip, light sensor, dimming, battery. The future LED data pin, GPIO5
+  on H2.20 ([0054](../../decisions/0054-gauge-led-column-hardware.md)), is left unused.
 - Switching screens by tapping the frame. It may be added once the frame exists.
 - A phone app, and picking a station on flowebb.com. Either could come later and
   reuse the device's settings endpoints.
