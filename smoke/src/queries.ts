@@ -1,5 +1,6 @@
 // The exact query shapes the clients send. Keep these in step with
-// firmware/src/services/TideService.cpp and web/src/context/*Context.tsx.
+// firmware/src/services/TideService.cpp, firmware/src/gauge/core/DeviceSettings.cpp,
+// web/src/context/*Context.tsx and web/src/context/deviceSettings.ts.
 
 export const FIRMWARE_TIDES_QUERY = `query GetTides($stationId: ID!, $startDateTime: String!, $endDateTime: String!) {
   tides(
@@ -51,6 +52,35 @@ export const WEB_TIDES_QUERY = `query GetTides($stationId: ID!, $startDateTime: 
       type
       timestamp
       height
+    }
+  }
+}`;
+
+export const GAUGE_DEVICE_SETTINGS_QUERY = `query GetDeviceSettings($key: String!) {
+  deviceSettings(key: $key) {
+    version
+    station {
+      id
+      name
+      state
+      latitude
+      timeZoneOffset
+    }
+    screens
+    intervalSeconds
+  }
+}`;
+
+export const WEB_DEVICE_SETTINGS_QUERY = `query GetDeviceSettings($key: String!) {
+  deviceSettings(key: $key) {
+    version
+    updatedAt
+    screens
+    intervalSeconds
+    station {
+      id
+      name
+      state
     }
   }
 }`;

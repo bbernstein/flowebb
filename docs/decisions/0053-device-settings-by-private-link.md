@@ -165,8 +165,10 @@ their types; nothing existing changed.
   replaces a good link, and it has to be scanned again.
 - The station list for the gauge's own page waits up to 15 s for a check, as it does
   for a download, and the screen stands still meanwhile.
-- A smoke test of `deviceSettings` comes in a later PR, because it could run before
-  the backend is live.
+- The smoke test ([0047](0047-post-deploy-smoke-test.md)) checks that `deviceSettings`
+  with an unused key is null without errors. It came in a later PR, because it could
+  have run before the backend was live. It doesn't test saving, which would leave
+  items in the production table.
 
 ## Not checked on a board yet
 

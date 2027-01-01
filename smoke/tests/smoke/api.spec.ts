@@ -1,7 +1,21 @@
+import { randomBytes } from 'node:crypto';
 import { expect, test } from '@playwright/test';
 import { API_URL, APP_ORIGIN, DESKTOP_LOCATION, firmwareStationId } from '../../src/config.ts';
-import { firmwareTidesProblems, formatQueryTime, stationsProblems, webTidesProblems, type GraphQLResponse } from '../../src/checks.ts';
-import { FIRMWARE_TIDES_QUERY, WEB_STATIONS_QUERY, WEB_TIDES_QUERY } from '../../src/queries.ts';
+import {
+  deviceSettingsUnusedKeyProblems,
+  firmwareTidesProblems,
+  formatQueryTime,
+  stationsProblems,
+  webTidesProblems,
+  type GraphQLResponse,
+} from '../../src/checks.ts';
+import {
+  FIRMWARE_TIDES_QUERY,
+  GAUGE_DEVICE_SETTINGS_QUERY,
+  WEB_DEVICE_SETTINGS_QUERY,
+  WEB_STATIONS_QUERY,
+  WEB_TIDES_QUERY,
+} from '../../src/queries.ts';
 
 const HOUR = 3600_000;
 
@@ -54,6 +68,25 @@ test.describe('API', () => {
     expect(td.status()).toBe(200);
     expect(webTidesProblems((await td.json()) as GraphQLResponse)).toEqual([]);
   });
+
+  // Reads only: saving would leave an item in the production table.
+  for (const [client, query] of [
+    ['gauge', GAUGE_DEVICE_SETTINGS_QUERY],
+    ['web', WEB_DEVICE_SETTINGS_QUERY],
+  ]) {
+    test(`${client} deviceSettings query for an unused key is null without errors`, async ({ request }) => {
+      const res = await request.post(API_URL, {
+        data: {
+          operationName: 'GetDeviceSettings',
+          query,
+          // 32 random hex characters, the form of a real key, so no gauge has it.
+          variables: { key: randomBytes(16).toString('hex') },
+        },
+      });
+      expect(res.status()).toBe(200);
+      expect(deviceSettingsUnusedKeyProblems((await res.json()) as GraphQLResponse)).toEqual([]);
+    });
+  }
 
   test('CORS preflight allows the web app origin', async ({ request }) => {
     const res = await request.fetch(API_URL, {

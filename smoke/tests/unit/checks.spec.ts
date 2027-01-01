@@ -1,5 +1,6 @@
 import { expect, test } from '@playwright/test';
 import {
+  deviceSettingsUnusedKeyProblems,
   envelopeProblems,
   firmwareTidesProblems,
   formatQueryTime,
@@ -73,6 +74,22 @@ test('stationsProblems requires a non-empty list with ids and coordinates', () =
     'stations[1] has no coordinates',
   ]);
   expect(stationsProblems({})).toEqual(['data.stations is missing']);
+});
+
+test('deviceSettingsUnusedKeyProblems wants an explicit null and no errors', () => {
+  expect(deviceSettingsUnusedKeyProblems({ data: { deviceSettings: null } })).toEqual([]);
+  expect(deviceSettingsUnusedKeyProblems({ data: {} })).toEqual(['data.deviceSettings is missing']);
+  expect(deviceSettingsUnusedKeyProblems({ data: null })).toEqual(['data.deviceSettings is missing']);
+  expect(deviceSettingsUnusedKeyProblems({})).toEqual(['data.deviceSettings is missing']);
+  expect(deviceSettingsUnusedKeyProblems({ data: { deviceSettings: { version: 'x' } } })).toEqual([
+    'data.deviceSettings is not null for an unused key',
+  ]);
+});
+
+// A storage failure answers with null AND an error; it must not pass as "nothing stored".
+test('deviceSettingsUnusedKeyProblems reports an error beside the null', () => {
+  const body = { errors: [{ message: 'device settings are unavailable' }], data: { deviceSettings: null } };
+  expect(deviceSettingsUnusedKeyProblems(body)).toEqual(['GraphQL errors: [{"message":"device settings are unavailable"}]']);
 });
 
 test('isIgnorableRequestFailure ignores only aborted OpenStreetMap tiles', () => {

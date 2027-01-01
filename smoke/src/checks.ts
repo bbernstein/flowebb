@@ -21,10 +21,14 @@ function obj(v: unknown): Record<string, unknown> {
   return v && typeof v === 'object' ? (v as Record<string, unknown>) : {};
 }
 
+function errorProblems(body: GraphQLResponse): string[] {
+  if (!body.errors || body.errors.length === 0) return [];
+  return [`GraphQL errors: ${JSON.stringify(body.errors).slice(0, 300)}`];
+}
+
 /** Returns the problems found in a GraphQL response envelope. */
 export function envelopeProblems(body: GraphQLResponse, field: string): string[] {
-  const problems: string[] = [];
-  if (body.errors && body.errors.length > 0) problems.push(`GraphQL errors: ${JSON.stringify(body.errors).slice(0, 300)}`);
+  const problems = errorProblems(body);
   if (!body.data || body.data[field] == null) problems.push(`data.${field} is missing`);
   return problems;
 }
@@ -111,6 +115,19 @@ export function stationsProblems(body: GraphQLResponse): string[] {
     if (!isStr(x.id) || !isStr(x.name)) problems.push(`stations[${i}] has no id or name`);
     if (!isNum(x.latitude) || !isNum(x.longitude)) problems.push(`stations[${i}] has no coordinates`);
   });
+  return problems;
+}
+
+/**
+ * Checks the response to a deviceSettings query for a key nobody has saved
+ * under. Null means "nothing stored", and a failure is always an error, so this
+ * wants an explicit null without errors (decision 0053).
+ */
+export function deviceSettingsUnusedKeyProblems(body: GraphQLResponse): string[] {
+  const problems = errorProblems(body);
+  const value = body.data?.deviceSettings;
+  if (value === undefined) problems.push('data.deviceSettings is missing');
+  else if (value !== null) problems.push('data.deviceSettings is not null for an unused key');
   return problems;
 }
 
