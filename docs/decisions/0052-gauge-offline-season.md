@@ -1,8 +1,14 @@
 # 0052: The tide gauge stores 13 months of tides and runs without Wi-Fi
 
-**Status:** Accepted (not yet tried on a board)
+**Status:** Accepted (amended by 0053; not yet tried on a board)
 
 **Date:** 2026-12-30
+
+**Note (2026-12-31):** since [0053](0053-device-settings-by-private-link.md) the
+download task also checks for settings sent from the website. A download can wait
+for one such check, and the station list for the settings page can wait for one
+too. Any HTTP answer to a check, even an error, also counts as an answer from
+FlowEbb for the daily radio restart.
 
 ## Context
 

@@ -180,6 +180,14 @@ void forgetWifi() {
     forgetAskedAt = millis();
 }
 
+// The answer never holds the link, because this page isn't encrypted. Only the
+// gauge's own screen shows it.
+void makeNewLink() {
+    if (refuseOtherSites()) return;
+    if (!hooks.newLink()) return sendError(500, "Could not save");
+    server.send(200, JSON_TYPE, "{}");
+}
+
 }  // namespace
 
 namespace SettingsServer {
@@ -189,12 +197,14 @@ void begin(Hooks h) {
     server.on("/", HTTP_GET, []() {
         server.sendHeader("X-Frame-Options", "DENY");
         server.send_P(200, "text/html; charset=utf-8", PAGE_HTML);
+        hooks.pageSent();
     });
     server.on("/search.mjs", HTTP_GET, []() { server.send_P(200, "text/javascript", SEARCH_MJS); });
     server.on("/api/settings", HTTP_GET, sendSettings);
     server.on("/api/settings", HTTP_POST, saveSettings);
     server.on("/api/stations", HTTP_GET, sendStations);
     server.on("/api/wifi/forget", HTTP_POST, forgetWifi);
+    server.on("/api/link/new", HTTP_POST, makeNewLink);
     // The library's own 404 repeats the address back as HTML.
     server.onNotFound([]() { sendError(404, "Not found"); });
     server.begin();

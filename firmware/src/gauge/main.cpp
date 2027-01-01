@@ -13,10 +13,14 @@
 #include "RtcClock.h"
 #include "SettingsServer.h"
 #include "SettingsStore.h"
+#include "TideClient.h"
 #include "TideFetcher.h"
 #include "TideStore.h"
 #include "WifiSetup.h"
 #include "core/ChartMath.h"
+#include "core/CheckPace.h"
+#include "core/DeviceKey.h"
+#include "core/DeviceSettings.h"
 #include "core/DownloadPace.h"
 #include "core/ElapsedMs.h"
 #include "core/RetryTiming.h"
@@ -49,6 +53,13 @@ static bool stationSavedThisBoot = false;  // the owner just used the page
 // FlowEbb last answered (or power-up, or when a station was first chosen), and
 // the Wi-Fi radio last started.
 static ElapsedMs sinceContact, sinceRadioStart;
+
+// The private link's secret, only ever one that is saved in flash, and its key.
+// Both are "" until the first join, or if it can't be saved. For the LCD and
+// FlowEbb only: never log, print or serve them.
+static std::string linkSecret, linkKey;
+static CheckPace checkPace;         // for settings sent from the website
+static std::string handledVersion;  // of the last ones dealt with
 
 // The screens picked in settings, in that order. `rotation` indexes this list.
 static const Screen* chosen[MAX_SCREENS];
@@ -94,7 +105,8 @@ static GaugeSettings loadSettings() {
     return SettingsStore::load(known.data(), (int)known.size());
 }
 
-// The settings page was saved. Changes nothing if flash can't be written.
+// For the gauge's own page and for settings sent from the website. Changes
+// nothing if flash can't be written.
 static bool applySettings(const GaugeSettings& next) {
     if (!SettingsStore::save(next)) return false;
     if (next.station.id != settings.station.id) {
@@ -109,6 +121,36 @@ static bool applySettings(const GaugeSettings& next) {
     return true;
 }
 
+static void useSecret(const std::string& secret) {
+    linkSecret = secret;
+    linkKey = deviceKey(secret);
+    checkPace = CheckPace();  // asks for the new key at once
+    redrawNow = true;
+}
+
+// Cuts off everyone who has the old link. Keeps using the old one if saving
+// fails: a link that is gone after a restart would strand whoever scanned it.
+// Only while Wi-Fi is on, because the chip's random numbers need the radio.
+static bool makeNewLink() {
+    uint8_t bytes[SECRET_BYTES];
+    esp_fill_random(bytes, sizeof(bytes));
+    const std::string secret = base64url(bytes, sizeof(bytes));
+    if (!SettingsStore::saveSecret(secret)) return false;
+    useSecret(secret);
+    return true;
+}
+
+// Called once per power-up, so flash that can't be written isn't tried over and
+// over. Without a link the QR code opens the gauge's own page.
+static void loadOrMakeLink() {
+    const std::string saved = SettingsStore::loadSecret();
+    if (!saved.empty()) {
+        useSecret(saved);
+    } else if (!makeNewLink()) {
+        Serial.println("Can't save a private link, trying again after a restart");
+    }
+}
+
 static void forgetWifi();
 
 static void startSettingsServer() {
@@ -117,6 +159,9 @@ static void startSettingsServer() {
     hooks.apply = applySettings;
     hooks.tideStatus = []() { return tideStatus(tides, tideTried, time(nullptr)); };
     hooks.forget = forgetWifi;
+    hooks.newLink = makeNewLink;
+    // So that the station list doesn't have to wait for a check that starts now.
+    hooks.pageSent = []() { checkPace.gaveWay(millis()); };
     SettingsServer::begin(hooks);
 }
 
@@ -178,11 +223,44 @@ static void startDownload(int64_t now) {
     TideFetcher::start(settings.station, week, now);
 }
 
+static void finishCheck() {
+    TideFetcher::CheckResult result;
+    if (!TideFetcher::takeCheck(result)) return;
+    if (result.code > 0) sinceContact.restart(millis());
+    // The link can be replaced during a check. Then the answer is no use, and
+    // checkPace is already waiting for one for the new key.
+    if (result.key != linkKey) return;
+    if (result.code == TideClient::CONNECTION_BUSY) {
+        checkPace.gaveWay(millis());
+        return;
+    }
+
+    CheckAnswer answer;
+    if (result.code == 200) {
+        const std::vector<ScreenInfo> known = screenInfos();
+        answer = parseDeviceSettings(result.answer.data(), result.answer.size(), known.data(), (int)known.size(),
+                                     settings);
+    }
+    const CheckOutcome outcome =
+        actOnAnswer(answer, handledVersion, applySettings, SettingsStore::saveHandledVersion);
+    checkPace.ended(isAnswered(outcome), millis(), esp_random());
+    Serial.printf("Website settings: %d, %s\n", result.code, outcomeText(outcome));
+}
+
+// Before a tide download, which then waits for this one check. Only one of the
+// two runs at a time.
+static void startCheck() {
+    if (!WifiSetup::online() || linkKey.empty() || TideFetcher::busy()) return;
+    if (!checkPace.due(millis(), !settings.hasStation())) return;
+    if (!startFetcher() || !TideFetcher::startCheck(linkKey)) checkPace.ended(false, millis(), esp_random());
+}
+
 // Some faults end only when the Wi-Fi radio starts afresh.
 static void restartRadioIfCutOff() {
     const uint32_t ms = millis();
     sinceRadioStart.update(ms);
-    // Nothing is asked of FlowEbb then, so silence means nothing.
+    // Without a station the gauge shows nothing that a restart could bring back,
+    // and someone may be setting it up.
     if (WifiSetup::pairing() || !settings.hasStation()) {
         sinceContact.restart(ms);
         return;
@@ -223,14 +301,20 @@ static Frame chooseFrame(int64_t now) {
     return frame;
 }
 
-static void drawSettingsLink(const char* title) {
+// The code opens the website, or the gauge's own page if there is no secret.
+static void drawSettingsLink(const char* title, const std::string& shownSecret) {
     // Kept for a drop while the code is showing, when the address reads 0.0.0.0.
     static String ip;
     if (WifiSetup::online()) ip = WiFi.localIP().toString();
-    SystemScreens::settingsLink(canvas, title, ip.c_str(), WifiSetup::hostName());
+    const std::string own = ip.c_str();
+    const bool linked = !shownSecret.empty();
+    const std::string code = linked ? privateLink(shownSecret) : "http://" + own + "/";
+    const std::string address = linked ? "or " + own : own;
+    SystemScreens::settingsLink(canvas, title, code.c_str(), address.c_str(), WifiSetup::hostName());
 }
 
-static void draw(const Frame& frame, const ScreenContext& ctx, const char* shownPin) {
+static void draw(const Frame& frame, const ScreenContext& ctx, const char* shownPin,
+                 const std::string& shownSecret) {
     switch (frame.view) {
         case View::Pairing:
             SystemScreens::pairing(canvas, WifiSetup::pairingName(), shownPin, WifiSetup::pairState());
@@ -242,7 +326,7 @@ static void draw(const Frame& frame, const ScreenContext& ctx, const char* shown
             SystemScreens::message(canvas, "Can't join Wi-Fi", "To set up again, unplug it", "within 10 s, 3 times");
             break;
         case View::ChooseStation:
-            drawSettingsLink("Choose your station");
+            drawSettingsLink("Choose your station", shownSecret);
             break;
         case View::GettingTime:
             SystemScreens::message(canvas, "Getting the time", "", "");
@@ -251,7 +335,7 @@ static void draw(const Frame& frame, const ScreenContext& ctx, const char* shown
             SystemScreens::message(canvas, "Can't get the time", "Needs the internet", "Trying again");
             break;
         case View::SettingsReminder:
-            drawSettingsLink("Settings");
+            drawSettingsLink("Settings", shownSecret);
             break;
         case View::Screens:
             frame.screen->draw(canvas, ctx);
@@ -386,6 +470,7 @@ void setup() {
     canvas.pushSprite(0, 0);
 
     useSettings(loadSettings());
+    handledVersion = SettingsStore::loadHandledVersion();
     // Before Wi-Fi, so that saved tides show without it. Slow on the very first
     // start, when it formats the flash.
     TideStore::begin(settings.station.id, time(nullptr));
@@ -413,6 +498,7 @@ void loop() {
 
     if (WifiSetup::online() && !serving) {
         serving = true;
+        loadOrMakeLink();
         startSettingsServer();
     }
     // Answering the phone can block for longer than a quick restart lasts. It
@@ -426,9 +512,11 @@ void loop() {
     if (demo && millis() - demoStartedAt >= DEMO_MS) setDemo(nullptr);
     const int64_t now = time(nullptr);
     if (showAgainDue(tidesTakenAt, now)) takeTides(now);
-    // Not in the first 10 seconds, so that flickering power starts no downloads.
+    // Not in the first 10 seconds, so that flickering power starts no requests.
     if (shortRunOver) {
         finishDownload(now);
+        finishCheck();
+        startCheck();
         startDownload(now);
     }
 
@@ -448,12 +536,13 @@ void loop() {
         redrawNow = false;
         shown = frame;
         drawnAt = millis();
-        draw(frame, ctx, WifiSetup::pin());
+        draw(frame, ctx, WifiSetup::pin(), linkSecret);
         canvas.pushSprite(0, 0);
     }
     if (shot) {
-        // Drawn again because a screenshot must never carry the real PIN.
-        draw(frame, ctx, "00000000");
+        // Drawn again because a screenshot must never carry the real PIN
+        // or private link. Without a link it shows the page's address, as the LCD does.
+        draw(frame, ctx, "00000000", linkSecret.empty() ? "" : DUMMY_SECRET);
         dumpCanvas();
     }
     delay(20);

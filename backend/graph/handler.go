@@ -13,7 +13,11 @@ import (
 	"github.com/bbernstein/flowebb/backend/graph/generated"
 	"github.com/rs/zerolog/log"
 	"github.com/vektah/gqlparser/v2/ast"
+	"github.com/vektah/gqlparser/v2/gqlerror"
 	"net/http"
+	"runtime"
+	"runtime/debug"
+	"strings"
 )
 
 // queryCacheSize is the number of parsed GraphQL queries kept in memory.
@@ -67,8 +71,9 @@ func NewHandler(resolver *Resolver, requestCreator RequestCreator) *Handler {
 
 	// Add standard middleware
 	srv.Use(extension.Introspection{})
-	srv.SetErrorPresenter(graphql.DefaultErrorPresenter)
-	srv.SetRecoverFunc(graphql.DefaultRecover)
+	srv.SetErrorPresenter(presentError)
+	srv.SetRecoverFunc(recoverPanic)
+	srv.AroundOperations(oneDeviceSettingsField)
 
 	return &Handler{
 		srv:            srv,
@@ -131,6 +136,29 @@ func (h *Handler) HandleRequest(ctx context.Context, event events.APIGatewayProx
 		},
 		Body: w.body.String(),
 	}, nil
+}
+
+// undecodableBody starts gqlgen's message for a body that is not the JSON it
+// expects. The message goes on to quote the body, which may hold a secret.
+const undecodableBody = "json request body could not be decoded"
+
+func presentError(ctx context.Context, err error) *gqlerror.Error {
+	presented := graphql.DefaultErrorPresenter(ctx, err)
+	if strings.HasPrefix(presented.Message, undecodableBody) {
+		presented.Message = undecodableBody
+	}
+	return presented
+}
+
+// recoverPanic logs a panic without its value, which may hold a secret or a
+// device key. A runtime error's message holds neither, so it is kept.
+func recoverPanic(_ context.Context, value any) error {
+	text := fmt.Sprintf("%T", value)
+	if err, ok := value.(runtime.Error); ok {
+		text = err.Error()
+	}
+	log.Error().Str("panic", text).Bytes("stack", debug.Stack()).Msg("Recovered from a panic")
+	return gqlerror.Errorf("internal system error")
 }
 
 // responseWriter implements http.ResponseWriter

@@ -134,11 +134,12 @@ opening a PR.
 
 A second build in this project, for the Waveshare ESP32-S3-LCD-1.28 (non-touch,
 round 240x240 LCD). It shows a tide chart and the moon, and you choose its
-station on a settings page served by the device. It stores about 13 months of
+station on app.flowebb.com or on a settings page served by the device. It stores about 13 months of
 tides, so it keeps working for a season if Wi-Fi or internet fails. Its code is
 in `src/gauge/`. See ADR
-[0049](../docs/decisions/0049-gauge-round-display-firmware.md) and
-[0052](../docs/decisions/0052-gauge-offline-season.md).
+[0049](../docs/decisions/0049-gauge-round-display-firmware.md),
+[0052](../docs/decisions/0052-gauge-offline-season.md) and
+[0053](../docs/decisions/0053-device-settings-by-private-link.md).
 
 **Partly tested on the board (2026-12-16).** Both screens, saving settings and
 keeping them across a restart, and the settings server work. Still untested:
@@ -150,7 +151,9 @@ instead.
 
 **Not yet tried on a board:** everything added for running offline (stored
 tides, background downloads, retries, the clock module, and keeping the old
-Wi-Fi after quick restarts). ADR 0052 lists the checks still to do.
+Wi-Fi after quick restarts), and for setup from the website (the private link, its
+QR code, and the checks for settings). ADR 0052 and 0053 list the checks still to
+do.
 
 ### Build and flash
 
@@ -174,8 +177,9 @@ The gauge does not use `wifi_credentials.h`. Wi-Fi is set up from the phone.
    the app, scan the code. If scanning fails, pick the `PROV_` device by name
    and type the PIN. The PIN is new at every boot.
 3. Pick a 2.4 GHz Wi-Fi network (the chip has no 5 GHz) and enter its password.
-4. The screen then says "Choose your station" with a QR code for the settings
-   page and its address. Open it on a phone on the same Wi-Fi.
+4. The screen then says "Choose your station" with a QR code and an address. Scan
+   the code to choose on the map at app.flowebb.com, or open the address, the
+   gauge's own settings page, on a phone on the same Wi-Fi.
 
 ### Settings page
 
@@ -188,13 +192,54 @@ kept across restarts. There is no default station: until one is saved the
 screen keeps asking for one.
 
 Choosing a different station deletes the stored tides and downloads the new
-station's, so it needs the internet. While a tide download is running, the
-station list can take longer to load, or fail; try again.
+station's, so it needs the internet. While a tide download or a check for website
+settings is running, the station list can take longer to load, or fail; try again.
 
-After each power-up, once it has joined Wi-Fi, the screen shows the settings QR
-code for 20 seconds, unless a station was saved since power-up. So the page can
-always be reached again. The page doesn't answer in the first 10 seconds after
+After each power-up, once it has joined Wi-Fi, the screen shows the QR code and
+the page's address for 20 seconds, unless a station was saved since power-up. So
+the page can always be reached again. The page doesn't answer in the first 10 seconds after
 power-up; it loads once they are over.
+
+### Settings from the website
+
+Scan the QR code, pick a station on the map, and press "Send to gauge". This also
+works away from home once the gauge is linked. The gauge asks FlowEbb for new
+settings:
+
+- once after joining Wi-Fi at power-up, so unplugging it and plugging it back in
+  brings a change at once;
+- then every hour, at a random time after power-up;
+- every 5 seconds while it says "Choose your station", for the first 10 minutes.
+
+After failures it waits 1 minute, then longer, up to 15 minutes. If the station list
+is loading it tries again 10 seconds later, and opening the gauge's own page holds
+off new checks for 10 seconds, so that the station list can load. It keeps its settings when FlowEbb can't
+be reached.
+
+The gauge applies each setting sent from the website once. A change on its own page
+stays until the next one is sent. If the gauge was offline when the website sent
+something, that replaces a change made on its own page in the meantime.
+
+The serial monitor shows each check as `Website settings: <HTTP status>, <result>`.
+The result is `applied`, `nothing new`, `can't use these settings`,
+`no usable answer` or `could not save`.
+
+### Private link
+
+The QR code opens `https://app.flowebb.com/#d=<secret>`. The gauge makes the
+secret from 16 random bytes the first time it is on Wi-Fi and keeps it in flash.
+Anyone who has the link can change the gauge, so treat a photo of the code like a
+password. The gauge never prints or serves the link; only its own screen shows
+it. "Make a new private link" on the settings page replaces it and cuts off every
+phone and browser linked before; unplug the gauge and plug it back in to see the
+new code. Resetting Wi-Fi keeps the link.
+
+After making a new link, scan the new code and remove the old gauge from the
+website. The website can't tell that the old entry is dead: sending to it says
+"Sent", but no gauge reads it.
+
+If the link can't be saved in flash, the QR code opens the settings page instead,
+and the gauge tries again at the next power-up.
 
 ### Stored tides and working offline
 
@@ -220,7 +265,7 @@ connection returns. It only needs to know the time:
 | Wi-Fi or internet lost while running | Stored tides and moon, as before |
 | Power-up without Wi-Fi, time known (clock module) | Stored tides and moon at once |
 | Power-up without Wi-Fi, time unknown | "Joining Wi-Fi", then "Can't join Wi-Fi" after 30 s |
-| Power-up with Wi-Fi but no internet, time unknown | The settings QR code, "Getting the time", then "Can't get the time / Needs the internet" 2 minutes after joining |
+| Power-up with Wi-Fi but no internet, time unknown | The QR code, "Getting the time", then "Can't get the time / Needs the internet" 2 minutes after joining |
 
 A board without a clock module forgets the time when the power is cut, so it
 needs the internet once after that. If no chosen screen has anything to show
@@ -273,8 +318,8 @@ All of these keep the station and screen choices, and open pairing again:
 
 ### While it runs
 
-- The screen and page keep working while tides download. They pause while the
-  phone is getting the station list.
+- The screen and page keep working while tides download and while the gauge checks
+  for website settings. They pause while the phone is getting the station list.
 - The tide screen is skipped when no tide is known for the present moment, for
   example because the data has a hole there. The moon keeps working.
 - Every 10 minutes it logs its uptime, free heap, lowest free heap, the number
@@ -295,8 +340,9 @@ Saves what the LCD shows as a PNG. Opening the port restarts the board, so it
 waits first (use about 40 seconds to see the real screens). The board reports
 that restart as a power-on, so treat it like unplugging: three in a row within
 10 seconds of starting open pairing (the old Wi-Fi comes back after 15 minutes
-if nobody pairs). A capture of the pairing screen always shows PIN 00000000, never the real
-one.
+if nobody pairs). A capture of the pairing screen always shows PIN 00000000, and
+the QR code holds a made-up link, never the real ones. If the gauge has no private
+link, the code holds its page's address, as on the LCD.
 
 ### Tests
 

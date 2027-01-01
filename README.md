@@ -2,8 +2,9 @@
 
 FlowEbb is a tide-tracking platform. A GraphQL API serves NOAA tide
 predictions and station data. A web app charts and maps them, a static landing
-page introduces the product, and a small ESP32 device shows whether the tide is
-rising or falling with a single LED.
+page introduces the product, and two small ESP32 devices show the tide at home:
+one with a single LED, and a tide gauge with a round screen that can be set up
+from the web app.
 
 - Landing page: `https://www.flowebb.com/` (the apex `flowebb.com` redirects here)
 - Web app: `https://app.flowebb.com/`
@@ -19,7 +20,7 @@ rising or falling with a single LED.
 | [`web/`](web/README.md) | Static web app on S3 + CloudFront (`app.flowebb.com`) | Next.js, React, Apollo, MUI, Leaflet, Highcharts |
 | [`www/`](www/README.md) | Static landing page on its own S3 + CloudFront (`www.flowebb.com`) | Hand-written HTML/CSS, html-validate |
 | [`infra/`](infra/README.md) | All AWS resources | Terraform |
-| [`firmware/`](firmware/README.md) | Tide LED device | ESP32-S3, PlatformIO, NeoPixel |
+| [`firmware/`](firmware/README.md) | Tide LED device and round-LCD tide gauge | ESP32-S3, PlatformIO, NeoPixel, LovyanGFX |
 | [`smoke/`](smoke/README.md) | Smoke test of the live sites, run after every deploy and daily | Playwright, TypeScript |
 | `docs/` | Architecture, decisions, how to add a platform | |
 | `scripts/` | Repo rules check (`check-repo-rules.sh`) and its test | bash |

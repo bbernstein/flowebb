@@ -45,11 +45,11 @@ Each record is listed once, under the platform it mainly constrains. Its
 - [0007: Map waits for the stored location and fits bounds to the click plus stations](0007-map-loading-and-bounds.md). Accepted.
 - [0011: The web app shows every time in the station's local zone](0011-web-displays-station-local-time.md). Accepted.
 - [0012: Highcharts for the tide chart; accessibility module currently disabled](0012-highcharts-tide-chart-accessibility.md). Accepted.
-- [0017: Remember the last location and station in browser storage](0017-persist-last-location-and-station.md). Accepted.
+- [0017: Remember the last location and station in browser storage](0017-persist-last-location-and-station.md). Accepted (amended by 0053).
 - [0021: Logo is an animated SVG wordmark, "flow" rising and "ebb" receding](0021-animated-wordmark-logo.md). Accepted.
 - [0023: Tide chart "now" marker ticks each minute; range shifts every six hours](0023-tide-chart-live-now-marker.md). Accepted (amended by 0042).
 - [0029: Picking a location always selects the nearest station](0029-auto-select-nearest-station.md). Accepted.
-- [0036: A first visit always ends on the map, with a location fallback](0036-first-visit-always-reaches-interactive.md). Accepted.
+- [0036: A first visit always ends on the map, with a location fallback](0036-first-visit-always-reaches-interactive.md). Accepted (amended by 0053).
 - [0040: The web chart labels each time with the offset implied by its own localTime](0040-web-chart-offset-from-local-time.md). Accepted.
 - [0042: The tide chart is a draggable, fixed-scale strip with a per-day client cache](0042-draggable-fixed-scale-tide-chart.md). Accepted (amended by 0043).
 - [0043: The tide chart is zoomable between 15 px/hour and a week per screen](0043-zoomable-tide-chart.md). Accepted.
@@ -79,8 +79,8 @@ Each record is listed once, under the platform it mainly constrains. Its
 - [0032: Battery power: 2xAA through a boost converter, sized by duty cycle](0032-battery-power-budget.md). Accepted (hardware recommendation).
 - [0037: Firmware logic is unit-tested on the host through a native PlatformIO env](0037-firmware-host-unit-tests.md). Accepted.
 - [0039: Firmware backs off failed fetches and rejects bad cached data](0039-firmware-fetch-backoff-and-cache-validation.md). Accepted.
-- [0049: The tide gauge is a second build in firmware/, set up over Bluetooth and a settings page on the device](0049-gauge-round-display-firmware.md). Accepted (amended by 0052; partly verified on the board).
-- [0052: The tide gauge stores 13 months of tides and runs without Wi-Fi](0052-gauge-offline-season.md). Accepted (not yet tried on a board).
+- [0049: The tide gauge is a second build in firmware/, set up over Bluetooth and a settings page on the device](0049-gauge-round-display-firmware.md). Accepted (amended by 0052 and 0053; partly verified on the board).
+- [0052: The tide gauge stores 13 months of tides and runs without Wi-Fi](0052-gauge-offline-season.md). Accepted (amended by 0053; not yet tried on a board).
 
 ### Cross-cutting
 
@@ -88,6 +88,7 @@ Each record is listed once, under the platform it mainly constrains. Its
 - [0030: Split the original monorepo into backend, web and infra repos](0030-split-monorepo-2025.md). Superseded by [0033](0033-monorepo-reunified-2026.md).
 - [0033: Return to a single monorepo now that Claude Code reads files on demand](0033-monorepo-reunified-2026.md). Accepted.
 - [0047: Smoke-test production after every deploy and daily, and file an issue on failure](0047-post-deploy-smoke-test.md). Accepted.
+- [0053: Device settings are stored by the API under a hash of a private link](0053-device-settings-by-private-link.md). Accepted (firmware part not yet tried on a board).
 
 <!-- Add one bullet per record under its main platform: link text "NNNN: Title", target the record file, then its status. -->
 

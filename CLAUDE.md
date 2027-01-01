@@ -35,7 +35,7 @@ file is tracked. `gitleaks` runs in CI on every PR. Neither replaces judgment.
 |---|---|---|---|
 | UI, pages, charts, maps, styling | `web/` | Next.js 15, React 18, Apollo, MUI, Leaflet, Highcharts | `web/CLAUDE.md` |
 | Marketing landing page, SEO, `www.flowebb.com` | `www/` | Static HTML/CSS, html-validate, S3 + CloudFront | `www/CLAUDE.md` |
-| API, GraphQL schema, tide/station data, NOAA client, caching, Lambda code | `backend/` | Go 1.25, gqlgen, AWS Lambda (arm64), DynamoDB, S3 | `backend/CLAUDE.md` |
+| API, GraphQL schema, tide/station data, tide gauge settings, NOAA client, caching, Lambda code | `backend/` | Go 1.25, gqlgen, AWS Lambda (arm64), DynamoDB, S3 | `backend/CLAUDE.md` |
 | AWS resources, DNS, CloudFront, IAM, Lambda config, CI deploy roles | `infra/` | Terraform 1.5 | `infra/CLAUDE.md` |
 | ESP32 devices (LED device, round-LCD tide gauge), Wi-Fi, on-device tide logic | `firmware/` | ESP32-S3, PlatformIO/Arduino, NeoPixel, LovyanGFX | `firmware/CLAUDE.md` |
 | Post-deploy smoke test against production | `smoke/` | Playwright (`@playwright/test`), TypeScript | `smoke/README.md` |
@@ -151,6 +151,7 @@ Key decisions:
 - [0035: The www landing page is its own static site and CloudFront distribution](docs/decisions/0035-www-landing-site.md)
 - [0015: The backend handles all tide times in the station's local zone](docs/decisions/0015-backend-times-in-station-local-zone.md)
 - [0038: Backend fetches NOAA in GMT and uses a lat/lon-derived IANA zone](docs/decisions/0038-backend-noaa-gmt-and-iana-station-zone.md)
+- [0053: Device settings are stored by the API under a hash of a private link](docs/decisions/0053-device-settings-by-private-link.md)
 
 ## Adding a platform
 

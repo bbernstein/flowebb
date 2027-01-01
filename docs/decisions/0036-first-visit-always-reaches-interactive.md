@@ -1,8 +1,13 @@
 # 0036: A first visit always ends on the map, with a location fallback
 
-**Status:** Accepted
+**Status:** Accepted (amended by 0053)
 
 **Date:** 2026-11-25
+
+**Note (2026-12-31):** tapping a station pin or choosing a place from the search
+([0053](0053-device-settings-by-private-link.md)) now also counts as the visitor's
+own pick. A location answer that arrives after it no longer moves the map or changes
+the station. Before, only a spot on the map or **Use My Location** did that.
 
 ## Context
 

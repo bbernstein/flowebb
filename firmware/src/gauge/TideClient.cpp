@@ -5,6 +5,7 @@
 #include <WiFiClientSecure.h>
 #include <esp_heap_caps.h>
 
+#include "core/DeviceSettings.h"
 #include "core/SettingsApi.h"
 
 namespace {
@@ -15,8 +16,9 @@ const unsigned long HANDSHAKE_S = 10;
 // and it gives up itself after 29. The station list has loop() and the phone waiting.
 const uint16_t TIDES_QUIET_MS = 30000;
 const uint16_t STATIONS_QUIET_MS = 10000;
+const uint16_t SETTINGS_QUIET_MS = 10000;
 const int64_t EXTRA_S = 2 * 3600;
-// How long to wait for the other call to finish. The phone can take a minute to
+// How long to wait for another call to finish. The phone can take a minute to
 // read the station list, after about 25 s to connect and get an answer.
 const uint32_t TIDES_WAIT_MS = 90000;
 // Shorter, because loop() stands still meanwhile. A slow tide download can
@@ -83,7 +85,7 @@ public:
     void* reallocate(void* p, size_t size) override { return heap_caps_realloc(p, size, MALLOC_CAP_SPIRAM); }
 };
 
-// What HTTPClient writes the station list to.
+// What HTTPClient writes an answer to when it isn't kept whole, or is limited.
 class BlockForwarder : public Stream {
     std::function<bool(const uint8_t*, size_t)> forward;
     std::function<void()> onStart;
@@ -94,7 +96,7 @@ public:
         : forward(forward), onStart(onStart) {}
 
     size_t write(const uint8_t* data, size_t len) override {
-        // HTTPClient tries a failed block again; by then the phone has part of it.
+        // HTTPClient tries a failed block again; by then part of it is passed on.
         if (stopped || len == 0) return 0;
         if (!started) {
             if (isApiError((const char*)data, len)) {
@@ -116,7 +118,9 @@ public:
 
 // The HTTP status, or a negative HTTPClient error.
 int post(QuietLimitClient& client, HTTPClient& http, const char* body, size_t len) {
-    client.setInsecure();  // public data; same as the LED device
+    // Same as the LED device. The data is public, and the key in a check for
+    // settings can only read them (core/DeviceKey.h).
+    client.setInsecure();
     client.setHandshakeTimeout(HANDSHAKE_S);  // the default is 2 minutes
     http.setReuse(false);
     http.setTimeout(client.limit());
@@ -126,7 +130,7 @@ int post(QuietLimitClient& client, HTTPClient& http, const char* body, size_t le
 }
 
 // Secure connections use the most stack. This prints the calling task's: its
-// size is set in main.cpp for loop(), and in TideFetcher.cpp for tide downloads.
+// size is set in main.cpp for loop(), and in TideFetcher.cpp for the others.
 void printMemory() {
     Serial.printf("Free heap %u, least free stack %u\n", (unsigned)ESP.getFreeHeap(),
                   (unsigned)uxTaskGetStackHighWaterMark(nullptr));
@@ -141,6 +145,27 @@ int download(const std::string& body, String& answer) {
     HTTPClient http;
     const int code = post(client, http, body.c_str(), body.size());
     if (code == HTTP_CODE_OK) answer = http.getString();
+    return code;
+}
+
+// The same for a check for settings, except that it never waits for the
+// connection, and stops reading an answer that is too long.
+int downloadSettings(const std::string& key, std::string& answer) {
+    ConnectionLock lock(0);
+    if (!lock.ok()) return TideClient::CONNECTION_BUSY;
+    const std::string body = deviceSettingsRequestBody(key);
+    QuietLimitClient client(SETTINGS_QUIET_MS);
+    HTTPClient http;
+    const int code = post(client, http, body.c_str(), body.size());
+    if (code != HTTP_CODE_OK) return code;
+    BlockForwarder out(
+        [&answer](const uint8_t* data, size_t len) {
+            if (len > DEVICE_ANSWER_MAX - answer.size()) return false;
+            answer.append((const char*)data, len);
+            return true;
+        },
+        []() {});
+    if (http.writeToStream(&out) < 0) answer.clear();
     return code;
 }
 
@@ -174,7 +199,7 @@ ParseResult fetchWeek(const Station& station, int32_t week, int64_t now, TideWee
 bool streamStations(std::function<bool(const uint8_t*, size_t)> write, std::function<void()> onStart) {
     ConnectionLock lock(STATIONS_WAIT_MS);  // first, so it is released last
     if (!lock.ok()) {
-        Serial.println("Station list: a tide download is still running");
+        Serial.println("Station list: another request is still running");
         return false;
     }
     QuietLimitClient client(STATIONS_QUIET_MS);
@@ -190,6 +215,13 @@ bool streamStations(std::function<bool(const uint8_t*, size_t)> write, std::func
     printMemory();
     // The sizes differ if the answer was cut short, or came without a size to check.
     return sent > 0 && sent == http.getSize();
+}
+
+int fetchDeviceSettings(const std::string& key, std::string& answer) {
+    answer.clear();
+    const int code = downloadSettings(key, answer);
+    if (code != CONNECTION_BUSY) printMemory();
+    return code;
 }
 
 }  // namespace TideClient

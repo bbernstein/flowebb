@@ -1,0 +1,14 @@
+# The secrets scan in CI. All the default rules apply.
+[extend]
+useDefault = true
+
+# Exact values only, never paths or patterns: a real secret in a test file must
+# still fail the scan. No gauge uses these; its private link comes from random bytes.
+[[allowlists]]
+description = "Made-up tide gauge secrets in tests: bytes 0 to 15 and 16 to 31 in order, and the key of the first"
+regexTarget = "secret"
+regexes = [
+    '''^AAECAwQFBgcICQoLDA0ODw$''',
+    '''^EBESExQVFhcYGRobHB0eHw$''',
+    '''^5d2611d5a4dd2b40b277dfdb5ecf5b49$''',
+]
