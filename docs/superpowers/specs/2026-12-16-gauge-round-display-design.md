@@ -3,6 +3,9 @@
 Status: approved by the owner 2026-12-16. Firmware only: no backend,
 schema, web or infra change.
 
+**Amended 2027-01-01 by [0054](../../decisions/0054-gauge-led-column-hardware.md):**
+the future LED data pin is GPIO5 (H2.20), not GPIO16.
+
 Design sources (owner's claude.ai pages):
 [build guide](https://claude.ai/artifact/Mr47YVBoS1BD778xEww6SA),
 [device mockups](https://claude.ai/artifact/EUhUo3a1GmjqAJDVb59Y4i) ("Tide gauge column").

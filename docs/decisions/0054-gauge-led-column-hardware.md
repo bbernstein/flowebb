@@ -10,8 +10,10 @@ The tide gauge ([0049](0049-gauge-round-display-firmware.md)) is a walnut device
 with an LED column under the round screen. 0049 built the screen part and left
 out the LED strip, the light sensor, dimming and battery. This record fixes the
 hardware for those parts, so the firmware that drives them has settled pins and
-parts to target. The gauge design spec pointed at GPIO16 for LED data, taken
-from an early build guide; this record replaces that.
+parts to target. The gauge design spec and plan of 2026-12-16 left GPIO16 unused as
+the future LED data pin, taken from an early build guide. This record
+supersedes that: LED data is GPIO5, and both documents carry a note pointing
+here.
 
 ## Decision
 
@@ -37,7 +39,7 @@ from an early build guide; this record replaces that.
   and a C-to-C cable supply 5 V. VBUS goes through a 2 A resettable fuse to one
   5 V rail feeding the board's VSYS, the level shifter and the strip, with
   1000 uF across the strip's supply. Strip current does not pass through the
-  board.
+  board. The fuse is a PTC rated to hold 2 A, which sets the current cap below.
 
 ### Pins: every wire on header H2
 
@@ -60,9 +62,21 @@ from an early build guide; this record replaces that.
 ### Sizes
 
 One firmware build serves every size. The LED count, channel order (RGBW or
-RGB) and a current cap are settings, and the firmware scales brightness so the
-total never passes the cap. At full white one LED can draw about 80 mA, so 48
-LEDs could ask for nearly 4 A from a 3 A brick without the cap.
+RGB) and a current cap for the strip are settings. The firmware estimates the
+strip's draw from the colours it sends and scales brightness so the estimate
+never passes the cap.
+
+- **The cap defaults to 1.0 A and cannot be set above 1.2 A.** The board, screen
+  and Wi-Fi take up to about 0.35 A from the same fuse. 1.2 + 0.35 A stays under
+  the fuse's 2 A hold with room for the hold to drop in a warm enclosure. The
+  1.0 A default also keeps the total under 1.5 A, the least a USB-C brick
+  offers with no negotiation, so any brick works.
+- **Accepted:** large models never reach full white. One LED can draw about
+  80 mA at full white, so 48 LEDs could ask for nearly 4 A; the gauge is meant
+  for low, room-friendly brightness, and the cap only limits the brightest
+  scenes.
+- Raising the cap beyond 1.2 A means a larger fuse and a brick known to supply
+  3 A, and a new record.
 
 | Model | LEDs | Column |
 |---|---|---|
@@ -105,7 +119,9 @@ LEDs could ask for nearly 4 A from a 3 A brick without the cap.
   which warns that Waveshare's pinout picture and schematic disagree. Its 3V3 row
   also labels H2.4 "BAT_ADC", which the 3.3 V reading shows is a copy error.
 - **Note:** the per-LED figures (about 80 mA at full white, about 0.5-1 mA idle)
-  are from vendor listings and estimates, not measured on this strip.
+  and the 0.35 A for the board are from vendor listings and estimates, not
+  measured. Measure them on the first build and adjust the cap's limits if
+  needed.
 - **Open:** whether a battery is standard or an option. The board's MX1.25
   socket and 1 A ETA6096 charger cover the board only; the strip would need a 5 V
   boost and a switch that cuts its idle draw. A 24-hour run was estimated at

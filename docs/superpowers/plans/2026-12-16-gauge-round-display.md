@@ -23,6 +23,7 @@
 - Never log, print or commit the pairing PIN, Wi-Fi name or Wi-Fi password.
 - No backend, schema, web or infra change.
 - Pins: LCD SCLK 10, MOSI 11, CS 9, DC 8, RST 12, backlight 40; BOOT 0. Leave GPIO16 unused (future LED data).
+- **Amended 2027-01-01 by [0054](../../decisions/0054-gauge-led-column-hardware.md):** the future LED data pin is GPIO5 (H2.20), not GPIO16.
 - The `firmware` agent may only edit `firmware/`. Give Task 8's CI step and Task 9 to a general-purpose agent.
 - Commit after each task with a descriptive message and the session's attribution lines.
 
