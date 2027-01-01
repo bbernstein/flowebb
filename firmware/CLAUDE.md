@@ -123,6 +123,7 @@ Key decisions:
 - [0049: The tide gauge is a second build in firmware/, set up over Bluetooth and a settings page on the device](../docs/decisions/0049-gauge-round-display-firmware.md)
 - [0052: The tide gauge stores 13 months of tides and runs without Wi-Fi](../docs/decisions/0052-gauge-offline-season.md)
 - [0053: Device settings are stored by the API under a hash of a private link](../docs/decisions/0053-device-settings-by-private-link.md)
+- [0054: The tide gauge's LED column, light sensor and power are wired to header H2](../docs/decisions/0054-gauge-led-column-hardware.md)
 - [0037: Firmware logic is unit-tested on the host through a native PlatformIO env](../docs/decisions/0037-firmware-host-unit-tests.md)
 - [0032: Battery power: 2xAA through a boost converter, sized by duty cycle](../docs/decisions/0032-battery-power-budget.md)
 - [0039: Firmware backs off failed fetches and rejects bad cached data](../docs/decisions/0039-firmware-fetch-backoff-and-cache-validation.md)

@@ -138,8 +138,10 @@ station on app.flowebb.com or on a settings page served by the device. It stores
 tides, so it keeps working for a season if Wi-Fi or internet fails. Its code is
 in `src/gauge/`. See ADR
 [0049](../docs/decisions/0049-gauge-round-display-firmware.md),
-[0052](../docs/decisions/0052-gauge-offline-season.md) and
-[0053](../docs/decisions/0053-device-settings-by-private-link.md).
+[0052](../docs/decisions/0052-gauge-offline-season.md),
+[0053](../docs/decisions/0053-device-settings-by-private-link.md) and
+[0054](../docs/decisions/0054-gauge-led-column-hardware.md) (the planned LED
+column, light sensor and power, all wired to header H2; no firmware yet).
 
 **Partly tested on the board (2026-12-16).** Both screens, saving settings and
 keeping them across a restart, and the settings server work. Still untested:
