@@ -81,6 +81,7 @@ Each record is listed once, under the platform it mainly constrains. Its
 - [0039: Firmware backs off failed fetches and rejects bad cached data](0039-firmware-fetch-backoff-and-cache-validation.md). Accepted.
 - [0049: The tide gauge is a second build in firmware/, set up over Bluetooth and a settings page on the device](0049-gauge-round-display-firmware.md). Accepted (amended by 0052 and 0053; partly verified on the board).
 - [0052: The tide gauge stores 13 months of tides and runs without Wi-Fi](0052-gauge-offline-season.md). Accepted (amended by 0053; not yet tried on a board).
+- [0054: The tide gauge's LED column, light sensor and power are wired to header H2](0054-gauge-led-column-hardware.md). Accepted (hardware plan; no firmware yet; partly checked on the board).
 
 ### Cross-cutting
 
