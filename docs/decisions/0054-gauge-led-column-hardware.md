@@ -70,7 +70,8 @@ never passes the cap.
 - **The cap defaults to 1.0 A and cannot be set above 1.2 A.** The board, screen
   and Wi-Fi take up to about 0.35 A from the same fuse. 1.2 + 0.35 A stays under
   the fuse's 2 A hold with room for the hold to drop in a warm enclosure. The
-  1.0 A default keeps the total under 1.5 A.
+  1.0 A default keeps the total under 1.5 A. Setting the cap above 1.0 A
+  (at most 1.55 A in all) needs a brick that offers 3 A.
 - **The brick must offer at least 1.5 A at 5 V.** A USB-C source advertises
   Default (500 or 900 mA), 1.5 A or 3 A on its CC pin, and a Default source
   would brown out or limit current under the gauge's load. Most USB-C chargers
