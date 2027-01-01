@@ -11,6 +11,9 @@ public URLs: it needs no AWS credentials and no secrets.
   - the firmware's `tides` query for `TIDE_STATION_ID`, read from
     `firmware/src/config/config.h`
   - the web app's `GetStations` and `GetTides` queries
+  - the gauge's and the web app's `deviceSettings` queries, with a new random key
+    each time: the answer must be null without errors. This reads the
+    `device-settings` table but never saves to it (decision 0053).
   - CORS: a preflight from `https://app.flowebb.com` gets
     `access-control-allow-origin` back
 - **Web app, desktop, location allowed** (`tests/smoke/app.spec.ts`): stations
