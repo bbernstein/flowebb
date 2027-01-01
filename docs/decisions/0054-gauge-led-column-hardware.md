@@ -35,8 +35,8 @@ here.
 - **Light sensor:** a VEML7700 breakout on the board's I2C bus. The bus already
   holds the board's QMI8658 motion sensor (0x6B) and the DS3231 clock (0x68,
   [0052](0052-gauge-offline-season.md)); the VEML7700 is 0x10, so none clash.
-- **Power:** one USB-C breakout with 5.1 kOhm CC resistors, so any standard brick
-  and a C-to-C cable supply 5 V. VBUS goes through a 2 A resettable fuse to one
+- **Power:** one USB-C breakout with 5.1 kOhm CC resistors, so a USB-C brick
+  and a C-to-C cable supply 5 V without any negotiation. VBUS goes through a 2 A resettable fuse to one
   5 V rail feeding the board's VSYS, the level shifter and the strip, with
   1000 uF across the strip's supply. Strip current does not pass through the
   board. The fuse is a PTC rated to hold 2 A, which sets the current cap below.
@@ -69,8 +69,13 @@ never passes the cap.
 - **The cap defaults to 1.0 A and cannot be set above 1.2 A.** The board, screen
   and Wi-Fi take up to about 0.35 A from the same fuse. 1.2 + 0.35 A stays under
   the fuse's 2 A hold with room for the hold to drop in a warm enclosure. The
-  1.0 A default also keeps the total under 1.5 A, the least a USB-C brick
-  offers with no negotiation, so any brick works.
+  1.0 A default keeps the total under 1.5 A.
+- **The brick must offer at least 1.5 A at 5 V.** A USB-C source advertises
+  Default (500 or 900 mA), 1.5 A or 3 A on its CC pin, and a Default source
+  would brown out or limit current under the gauge's load. Most USB-C chargers
+  advertise 3 A, but the build guide names a 5 V 3 A brick rather than "any
+  brick". The breakout does not expose CC, so the firmware can't tell which
+  kind it has; on a weaker source, lower the cap.
 - **Accepted:** large models never reach full white. One LED can draw about
   80 mA at full white, so 48 LEDs could ask for nearly 4 A; the gauge is meant
   for low, room-friendly brightness, and the cap only limits the brightest
