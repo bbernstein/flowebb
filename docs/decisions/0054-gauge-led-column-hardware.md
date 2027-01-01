@@ -12,8 +12,9 @@ out the LED strip, the light sensor, dimming and battery. This record fixes the
 hardware for those parts, so the firmware that drives them has settled pins and
 parts to target. The gauge design spec and plan of 2026-12-16 left GPIO16 unused as
 the future LED data pin, taken from an early build guide. This record
-supersedes that: LED data is GPIO5, and both documents carry a note pointing
-here.
+supersedes that: LED data is GPIO5. With the owner's approval, both documents
+were corrected in place (an exception to the rule against rewriting past
+plans and specs), with a pointer here.
 
 ## Decision
 
